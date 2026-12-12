@@ -1,9 +1,16 @@
-
 <!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#050b1b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Cyber Arcade">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
   <title>Cyber Royal Arcade</title>
 
   <style>
@@ -14,11 +21,17 @@
     body {
       margin: 0;
       min-height: 100vh;
+      font-family: Arial, sans-serif;
+      color: white;
+      background: #101326;
+    }
+
+    #gameStage {
       display: flex;
       justify-content: center;
       align-items: center;
-      font-family: Arial, sans-serif;
-      color: white;
+      min-height: 100vh;
+      width: 100%;
       background: linear-gradient(135deg, #101326, #25204a, #111827);
     }
 
@@ -28,12 +41,13 @@
     }
 
     h1 {
-      font-size: clamp(30px, 7vw, 48px);
+      font-size: 48px;
       margin-bottom: 12px;
     }
 
     p {
       color: #c7c9dc;
+      font-size: 18px;
       margin-bottom: 30px;
     }
 
@@ -54,19 +68,21 @@
       transform: translateY(-3px);
     }
   </style>
-    <link rel="stylesheet" href="mobile.css">
+  <link rel="stylesheet" href="mobile.css">
 </head>
 
 <body>
-    <button id="arcadeFullscreenBtn" type="button" style="position:fixed;bottom:max(14px,env(safe-area-inset-bottom));right:14px">⛶ Phóng to</button>
+  <div id="gameStage" data-pc-width="1280" data-pc-height="640" class="arcade-ui-stage">
+    <button id="arcadeFullscreenBtn" type="button" style="position:absolute;bottom:max(18px,var(--arcade-safe-bottom,18px));right:max(18px,var(--arcade-safe-right,18px))">⛶ Phóng to</button>
     <main class="container">
-    <h1>👑 Cyber Royal Arcade</h1>
-    <p>Sẵn sàng bước vào thế giới trò chơi?</p>
+      <h1>👑 Cyber Royal Arcade</h1>
+      <p>Sẵn sàng bước vào thế giới trò chơi?</p>
 
-    <a class="play-button" href="sanhcho.html">
-      Vào chơi
-    </a>
-  </main>
-    <script src="mobile.js"></script>
+      <a class="play-button" href="sanhcho.html">
+        Vào chơi
+      </a>
+    </main>
+  </div>
+  <script src="mobile.js"></script>
 </body>
 </html>

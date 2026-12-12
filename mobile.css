@@ -1,85 +1,430 @@
-/* Mobile-friendly UI + safe area support for all four HTML pages. */
-html { -webkit-text-size-adjust: 100%; }
-body { min-width: 0; }
-button, a { -webkit-tap-highlight-color: transparent; }
-button { touch-action: manipulation; }
+/* Cyber Royal Arcade: Mandatory Landscape Lock on Mobile (iOS & Android)
+   + Scaled PC Desktop Layout across all game screens. */
+
+html {
+  height: 100%;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+
+body {
+  min-width: 0;
+  -webkit-text-size-adjust: 100%;
+}
+
+button, a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  touch-action: manipulation;
+}
+
+button:focus-visible, a:focus-visible {
+  outline: 3px solid #facc15;
+  outline-offset: 2px;
+}
+
 #arcadeFullscreenBtn {
   white-space: nowrap;
   min-height: 36px;
   min-width: 84px;
-  border: 1px solid rgba(103,232,249,.65);
+  border: 1px solid rgba(103, 232, 249, .65);
   border-radius: 11px;
   background: rgba(8, 25, 50, .94);
   color: #cffafe;
   font: 800 12px/1.2 system-ui, sans-serif;
   padding: 8px 10px;
-  box-shadow: 0 4px 16px rgba(0,0,0,.35);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .35);
   cursor: pointer;
   z-index: 80;
 }
-#arcadeFullscreenBtn:active { transform: scale(.96); }
-#arcadeFullscreenBtn:focus-visible { outline: 3px solid #facc15; outline-offset: 2px; }
-#gameStage {
+
+#arcadeFullscreenBtn:active {
+  transform: scale(.96);
+}
+
+/* =========================================================
+   DEFAULT DESKTOP PC STAGE BEHAVIOR
+   ========================================================= */
+#gameStage.arcade-canvas-stage {
   position: fixed;
   top: 0;
   left: 0;
+  width: 100%;
+  height: 100%;
   transform-origin: top left;
   overflow: hidden;
   background: #020b18;
   touch-action: none;
-}
-#gameStage #gameCanvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
-/* Controls must be above canvas, including full-screen button. */
-#gameStage .game-topbar { z-index: 20; }
-#gameStage button { touch-action: manipulation; }
-@media (max-width: 640px) {
-  /* In the lobby and in the red/black mini-game we still allow normal vertical scroll. */
-  body:not(:has(#gameStage)) { overflow-x: clip; }
-  #wheelCanvas { max-width: calc(100vw - 32px); }
-  body:has(#winOverlay) #wheelCanvas {
-    width: min(330px, calc(100vw - 32px)) !important;
-    height: auto !important;
-    aspect-ratio: 1;
-  }
-  #luckyWheelModal > div, #syncGuideModal > div { max-width: calc(100vw - 20px); max-height: calc(100dvh - 24px); overflow-y: auto; }
-  #walletTrayBox { min-width: 0; }
-  #winOverlay > div, #loseOverlay > div { max-width: calc(100vw - 22px); padding: 16px; }
-  #winOverlayAmount, #loseOverlayAmount { overflow-wrap: anywhere; font-size: clamp(22px, 8vw, 36px); }
-}
-/* Compact game toolbar (virtual game canvas is at least 860px in mobile mode). */
-.arcade-mobile-playing #gameStage .game-topbar { top: 6px; left: 8px; right: 8px; column-gap: 6px; row-gap: 4px; }
-.arcade-mobile-playing #gameStage .game-topbar button { padding: 5px 9px; }
-.arcade-mobile-playing #gameStage #arcadeFullscreenBtn { padding: 5px 8px; min-height: 28px; min-width: 72px; }
-@media (prefers-reduced-motion: reduce) {
-  .portal-card, .all-in-btn, .win-strobe { animation: none !important; transition-duration: 0s !important; }
+  will-change: transform;
 }
 
-/* Touch comfort and notch/safe-area margins, shared by all game pages. */
-html { height: 100%; overscroll-behavior-y: none; }
-body { -webkit-text-size-adjust: 100%; }
-button, a { -webkit-tap-highlight-color: transparent; }
-button:focus-visible, a:focus-visible { outline: 3px solid #facc15; outline-offset: 2px; }
-#gameStage { will-change: transform; }
-#gameStage #gameCanvas { -webkit-touch-callout: none; }
+#gameStage.arcade-ui-stage {
+  position: relative;
+  width: 100%;
+  min-height: 100vh;
+  transform-origin: top left;
+}
+
+#gameStage #gameCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+
+#gameStage .game-topbar {
+  z-index: 20;
+}
+
+#gameStage button {
+  touch-action: manipulation;
+}
+
+/* =========================================================
+   MOBILE LANDSCAPE -> FULL PC DESKTOP STAGE SCALING
+   ========================================================= */
+html.arcade-pc-landscape,
+html.arcade-pc-landscape body {
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  overscroll-behavior: none;
+}
+
+html.arcade-pc-landscape body {
+  position: fixed;
+  inset: 0;
+}
+
+html.arcade-pc-landscape #gameStage {
+  position: fixed !important;
+  top: 0;
+  left: 0;
+  min-height: 0 !important;
+  transform-origin: top left;
+  overflow: hidden;
+  will-change: transform;
+}
+
+html.arcade-pc-landscape #gameStage.arcade-ui-stage {
+  padding-top: var(--arcade-safe-top, 0px);
+  padding-right: var(--arcade-safe-right, 0px);
+  padding-bottom: var(--arcade-safe-bottom, 0px);
+  padding-left: var(--arcade-safe-left, 0px);
+}
+
+html.arcade-pc-landscape #gameStage .game-topbar {
+  top: max(8px, var(--arcade-safe-top, 8px));
+  left: max(12px, var(--arcade-safe-left, 12px));
+  right: max(12px, var(--arcade-safe-right, 12px));
+}
+
+html.arcade-pc-landscape #luckyWheelModal > div,
+html.arcade-pc-landscape #syncGuideModal > div {
+  max-height: 92% !important;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+html.arcade-pc-landscape #syncGuideModal .overflow-y-auto {
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Force all Tailwind responsive utilities (sm:, md:, lg:, xl:) to match PC desktop
+   even when the phone's raw CSS viewport width is < 1024px.
+   Ordered sm -> md -> lg -> xl to match tailwind.css cascade specificity. */
+html.arcade-pc-landscape .sm\:h-60 { height: calc(var(--spacing) * 60); }
+html.arcade-pc-landscape .sm\:h-72 { height: calc(var(--spacing) * 72); }
+html.arcade-pc-landscape .sm\:w-72 { width: calc(var(--spacing) * 72); }
+html.arcade-pc-landscape .sm\:min-w-\[240px\] { min-width: 240px; }
+html.arcade-pc-landscape .sm\:gap-3 { gap: calc(var(--spacing) * 3); }
+html.arcade-pc-landscape .sm\:gap-6 { gap: calc(var(--spacing) * 6); }
+html.arcade-pc-landscape .sm\:p-6 { padding: calc(var(--spacing) * 6); }
+html.arcade-pc-landscape .sm\:px-5 { padding-inline: calc(var(--spacing) * 5); }
+html.arcade-pc-landscape .sm\:px-6 { padding-inline: calc(var(--spacing) * 6); }
+html.arcade-pc-landscape .sm\:py-3\.5 { padding-block: calc(var(--spacing) * 3.5); }
+html.arcade-pc-landscape .sm\:text-2xl { font-size: var(--text-2xl); line-height: var(--tw-leading, var(--text-2xl--line-height)); }
+html.arcade-pc-landscape .sm\:text-3xl { font-size: var(--text-3xl); line-height: var(--tw-leading, var(--text-3xl--line-height)); }
+html.arcade-pc-landscape .sm\:text-base { font-size: var(--text-base); line-height: var(--tw-leading, var(--text-base--line-height)); }
+html.arcade-pc-landscape .sm\:text-sm { font-size: var(--text-sm); line-height: var(--tw-leading, var(--text-sm--line-height)); }
+html.arcade-pc-landscape .sm\:text-xl { font-size: var(--text-xl); line-height: var(--tw-leading, var(--text-xl--line-height)); }
+html.arcade-pc-landscape .sm\:text-xs { font-size: var(--text-xs); line-height: var(--tw-leading, var(--text-xs--line-height)); }
+
+html.arcade-pc-landscape .md\:h-\[400px\] { height: 400px; }
+html.arcade-pc-landscape .md\:w-44 { width: calc(var(--spacing) * 44); }
+html.arcade-pc-landscape .md\:w-\[400px\] { width: 400px; }
+html.arcade-pc-landscape .md\:min-w-\[350px\] { min-width: 350px; }
+html.arcade-pc-landscape .md\:p-6 { padding: calc(var(--spacing) * 6); }
+html.arcade-pc-landscape .md\:text-2xl { font-size: var(--text-2xl); line-height: var(--tw-leading, var(--text-2xl--line-height)); }
+html.arcade-pc-landscape .md\:text-3xl { font-size: var(--text-3xl); line-height: var(--tw-leading, var(--text-3xl--line-height)); }
+html.arcade-pc-landscape .md\:text-4xl { font-size: var(--text-4xl); line-height: var(--tw-leading, var(--text-4xl--line-height)); }
+html.arcade-pc-landscape .md\:text-5xl { font-size: var(--text-5xl); line-height: var(--tw-leading, var(--text-5xl--line-height)); }
+html.arcade-pc-landscape .md\:text-base { font-size: var(--text-base); line-height: var(--tw-leading, var(--text-base--line-height)); }
+html.arcade-pc-landscape .md\:text-lg { font-size: var(--text-lg); line-height: var(--tw-leading, var(--text-lg--line-height)); }
+html.arcade-pc-landscape .md\:text-sm { font-size: var(--text-sm); line-height: var(--tw-leading, var(--text-sm--line-height)); }
+html.arcade-pc-landscape .md\:text-xl { font-size: var(--text-xl); line-height: var(--tw-leading, var(--text-xl--line-height)); }
+
+html.arcade-pc-landscape .lg\:order-1 { order: 1; }
+html.arcade-pc-landscape .lg\:order-2 { order: 2; }
+html.arcade-pc-landscape .lg\:col-span-4 { grid-column: span 4 / span 4; }
+html.arcade-pc-landscape .lg\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+html.arcade-pc-landscape .lg\:grid-cols-12 { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+
+html.arcade-pc-landscape.arcade-wide-pc .xl\:flex { display: flex; }
+
+/* =========================================================
+   MOBILE PORTRAIT LOCK OVERLAY (MANDATORY LANDSCAPE)
+   ========================================================= */
+html.arcade-portrait-locked,
+html.arcade-portrait-locked body {
+  width: 100% !important;
+  height: 100% !important;
+  overflow: hidden !important;
+  overscroll-behavior: none;
+}
+
+html.arcade-portrait-locked #gameStage {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+#arcadeRotateOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
+  background:
+    radial-gradient(circle at 50% 30%, rgba(6, 182, 212, 0.22), transparent 55%),
+    radial-gradient(circle at 50% 75%, rgba(244, 63, 94, 0.18), transparent 55%),
+    linear-gradient(160deg, #050816 0%, #090d24 50%, #040610 100%);
+  color: #f8fafc;
+  font-family: 'Chakra Petch', system-ui, -apple-system, sans-serif;
+  text-align: center;
+  touch-action: manipulation;
+}
+
+html.arcade-portrait-locked #arcadeRotateOverlay {
+  display: flex;
+}
+
+.arcade-rotate-card {
+  width: min(390px, 100%);
+  background: rgba(10, 18, 38, 0.92);
+  border: 2px solid rgba(250, 204, 21, 0.55);
+  border-radius: 26px;
+  padding: 28px 22px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.75), 0 0 35px rgba(34, 211, 238, 0.18);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.arcade-rotate-badge {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #67e8f9;
+  background: rgba(6, 182, 212, 0.15);
+  border: 1px solid rgba(34, 211, 238, 0.45);
+  padding: 5px 12px;
+  border-radius: 999px;
+}
+
+.arcade-phone-stage {
+  position: relative;
+  width: 120px;
+  height: 120px;
+  margin: 22px 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.arcade-phone-device {
+  width: 54px;
+  height: 94px;
+  border: 3px solid #facc15;
+  border-radius: 13px;
+  background: linear-gradient(180deg, #0f172a, #1e293b);
+  box-shadow: 0 0 24px rgba(250, 204, 21, 0.45), inset 0 0 12px rgba(34, 211, 238, 0.3);
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: arcadeRotatePhone 2.3s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+
+.arcade-phone-device::before {
+  content: '';
+  position: absolute;
+  top: 7px;
+  width: 16px;
+  height: 3.5px;
+  border-radius: 99px;
+  background: #67e8f9;
+}
+
+.arcade-phone-device::after {
+  content: '👑';
+  font-size: 20px;
+}
+
+@keyframes arcadeRotatePhone {
+  0%, 18% {
+    transform: rotate(0deg) scale(1);
+    border-color: #38bdf8;
+  }
+  52%, 82% {
+    transform: rotate(-90deg) scale(1.06);
+    border-color: #facc15;
+  }
+  100% {
+    transform: rotate(0deg) scale(1);
+    border-color: #38bdf8;
+  }
+}
+
+.arcade-rotate-title {
+  font-size: 21px;
+  line-height: 1.3;
+  font-weight: 900;
+  color: #fde047;
+  margin: 0 0 10px;
+  text-transform: uppercase;
+}
+
+.arcade-rotate-desc {
+  font-size: 14px;
+  line-height: 1.55;
+  color: #cbd5e1;
+  margin: 0 0 16px;
+}
+
+.arcade-rotate-tip {
+  width: 100%;
+  background: rgba(2, 6, 23, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 14px;
+  padding: 11px 13px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #e2e8f0;
+  text-align: left;
+}
+
+.arcade-rotate-tip strong {
+  color: #67e8f9;
+}
+
+.arcade-rotate-action-btn {
+  width: 100%;
+  margin-top: 14px;
+  padding: 13px 16px;
+  border: 1px solid #fef08a;
+  border-radius: 14px;
+  background: linear-gradient(90deg, #f59e0b, #eab308, #f97316);
+  color: #090d16;
+  font-size: 14px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 8px 25px rgba(245, 158, 11, 0.4);
+}
+
+.arcade-rotate-action-btn:active {
+  transform: scale(0.97);
+}
+
+.arcade-rotate-sub-btn {
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px 14px;
+  border: 1px solid rgba(34, 211, 238, 0.5);
+  border-radius: 12px;
+  background: rgba(8, 47, 73, 0.65);
+  color: #cffafe;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* =========================================================
+   IOS FULLSCREEN / ADD TO HOME SCREEN GUIDE MODAL
+   ========================================================= */
 #arcadeFullscreenGuide {
-  position: fixed; inset: 0; z-index: 2147483647;
-  display: flex; justify-content: center; align-items: center;
-  background: rgba(0,0,0,.82); padding: max(18px,env(safe-area-inset-top)) 18px max(18px,env(safe-area-inset-bottom));
-  overflow-y: auto; color: #f8fafc; font-family: system-ui, sans-serif;
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: rgba(0, 0, 0, .84);
+  padding: max(16px, env(safe-area-inset-top)) 18px max(16px, env(safe-area-inset-bottom));
+  overflow-y: auto;
+  color: #f8fafc;
+  font-family: system-ui, -apple-system, sans-serif;
 }
+
 .arcade-guide-inner {
-  width: min(420px,100%); max-height: 95dvh; overflow-y: auto; background: #0b1730;
-  border: 1px solid #22d3ee; border-radius: 20px; padding: 24px;
-  box-shadow: 0 20px 65px rgba(0,0,0,.55); text-align: left; line-height: 1.6;
+  width: min(440px, 100%);
+  max-height: 92%;
+  overflow-y: auto;
+  background: #0b1730;
+  border: 1px solid #22d3ee;
+  border-radius: 20px;
+  padding: 20px 22px;
+  box-shadow: 0 20px 65px rgba(0, 0, 0, .6);
+  text-align: left;
+  line-height: 1.55;
 }
-.arcade-guide-icon {font-size: 38px; text-align: center;}
-.arcade-guide-inner h2 {font-size: 21px; line-height: 1.3; color: #fde68a; font-weight: 900; margin: 7px 0 16px;}
-.arcade-guide-inner p {font-size: 15px; margin: 12px 0; color: #dbeafe;}
-.arcade-guide-inner button {width: 100%; background: #06b6d4; border: 0; border-radius: 12px; padding: 12px; font-weight: 800; margin-top: 12px; color: #042f2e;}
-@media (max-width: 600px) {
-  body:not(:has(#gameStage)) {padding-bottom: env(safe-area-inset-bottom);}
-  #arcadeFullscreenBtn { min-height: 42px; }
-  body:not(:has(#gameStage)) button, body:not(:has(#gameStage)) a {touch-action: manipulation;}
-  #wheelCanvas {display:block;}
-  #winOverlay, #loseOverlay {padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);}
+
+.arcade-guide-icon {
+  font-size: 34px;
+  text-align: center;
+}
+
+.arcade-guide-inner h2 {
+  font-size: 19px;
+  line-height: 1.3;
+  color: #fde68a;
+  font-weight: 900;
+  margin: 6px 0 12px;
+  text-align: center;
+}
+
+.arcade-guide-inner p {
+  font-size: 14px;
+  margin: 10px 0;
+  color: #dbeafe;
+}
+
+.arcade-guide-inner button {
+  width: 100%;
+  background: #06b6d4;
+  border: 0;
+  border-radius: 12px;
+  padding: 11px;
+  font-weight: 800;
+  margin-top: 10px;
+  color: #042f2e;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portal-card, .all-in-btn, .win-strobe, .arcade-phone-device {
+    animation: none !important;
+    transition-duration: 0s !important;
+  }
 }

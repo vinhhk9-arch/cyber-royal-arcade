@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
     <meta name="theme-color" content="#050b1b">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -60,7 +60,8 @@
     </style>
     <link rel="stylesheet" href="mobile.css">
 </head>
-<body class="relative w-screen min-h-screen flex flex-col justify-between bg-gradient-to-b from-[#0b0316] via-[#05020a] to-[#020105]">
+<body class="relative w-full min-h-screen bg-[#05020a]">
+    <div id="gameStage" data-pc-width="1280" data-pc-height="630" class="arcade-ui-stage relative w-full min-h-screen flex flex-col justify-between bg-gradient-to-b from-[#0b0316] via-[#05020a] to-[#020105]">
 
     <!-- Fullscreen FX Canvas for Coin Rain, Fireworks & Win/Lose Modals -->
     <canvas id="fxCanvas" class="fixed inset-0 pointer-events-none z-40"></canvas>
@@ -274,6 +275,8 @@
         </div>
     </div>
 
+    </div>
+    <script src="mobile.js"></script>
     <script>
         const WALLET_KEY = 'ARCADE_WALLET_COINS';
         const DEFAULT_WALLET_COINS = 2500;
@@ -645,11 +648,13 @@
         let winRaysAlpha = 0;
         let winRaysAngle = 0;
 
+        const gameStageEl = document.getElementById('gameStage');
         function resizeFxCanvas() {
-            fxCanvas.width = window.innerWidth;
-            fxCanvas.height = window.innerHeight;
+            fxCanvas.width = Math.round(gameStageEl ? gameStageEl.clientWidth : window.innerWidth);
+            fxCanvas.height = Math.round(gameStageEl ? gameStageEl.clientHeight : window.innerHeight);
         }
         window.addEventListener('resize', resizeFxCanvas);
+        window.addEventListener('arcadestagechange', resizeFxCanvas);
         resizeFxCanvas();
 
         function triggerMassiveWinEffects(winAmount, landedType) {
@@ -664,12 +669,17 @@
             winOverlayEl.classList.add('flex');
 
             const walletRect = walletCardEl.getBoundingClientRect();
-            const targetX = walletRect.left + walletRect.width / 2;
-            const targetY = walletRect.top + walletRect.height / 2;
+            const targetPt = window.arcadeToGame
+                ? window.arcadeToGame(walletRect.left + walletRect.width / 2, walletRect.top + walletRect.height / 2)
+                : { x: walletRect.left + walletRect.width / 2, y: walletRect.top + walletRect.height / 2 };
+            const targetX = targetPt.x;
+            const targetY = targetPt.y;
+            const centerX = fxCanvas.width / 2;
+            const centerY = fxCanvas.height / 2;
 
             for (let i = 0; i < 85; i++) {
-                const startX = window.innerWidth / 2 + (Math.random() - 0.5) * 360;
-                const startY = window.innerHeight / 2 + (Math.random() - 0.5) * 200;
+                const startX = centerX + (Math.random() - 0.5) * 360;
+                const startY = centerY + (Math.random() - 0.5) * 200;
                 fxCoins.push({
                     startX, startY,
                     cpX: (startX + targetX) / 2 + (Math.random() - 0.5) * 420,
@@ -687,7 +697,7 @@
                 const spd = 3 + Math.random() * 11;
                 const colors = ['#facc15', '#fef08a', '#f43f5e', '#38bdf8', '#4ade80'];
                 fxParticles.push({
-                    x: window.innerWidth / 2, y: window.innerHeight / 2,
+                    x: centerX, y: centerY,
                     vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
                     r: 2.5 + Math.random() * 4,
                     color: colors[i % colors.length],
@@ -1003,9 +1013,9 @@
             updateWalletAndBetUI();
             renderStreakHistory();
             selectGate('RED');
+            resizeFxCanvas();
             animateFxLoop();
         };
     </script>
-    <script src="mobile.js"></script>
 </body>
 </html>

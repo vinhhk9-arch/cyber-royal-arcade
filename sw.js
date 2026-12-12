@@ -1,4 +1,4 @@
-const CACHE = 'cyber-royal-arcade-v2';
+const CACHE = 'cyber-royal-arcade-v3';
 const ASSETS = ['./','./index.html','./sanhcho.html','./banca.html','./doden.html',
     './tailwind.css','./mobile.css','./mobile.js','./fishes.js','./game.js',
     './manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png'];

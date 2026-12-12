@@ -1139,11 +1139,12 @@ function isUIButtonTap(clientX, clientY) {
         activateSupportSkill('electric');
         return true;
     }
-    if (Math.hypot(clientX - cannon.minusBtn.x, clientY - cannon.minusBtn.y) <= cannon.minusBtn.r + 6) {
+    const hitBonus = window.arcadeIsTouchDevice ? 10 : 6;
+    if (Math.hypot(clientX - cannon.minusBtn.x, clientY - cannon.minusBtn.y) <= cannon.minusBtn.r + hitBonus) {
         changeTurretLevel(-1);
         return true;
     }
-    if (Math.hypot(clientX - cannon.plusBtn.x, clientY - cannon.plusBtn.y) <= cannon.plusBtn.r + 6) {
+    if (Math.hypot(clientX - cannon.plusBtn.x, clientY - cannon.plusBtn.y) <= cannon.plusBtn.r + hitBonus) {
         changeTurretLevel(1);
         return true;
     }
@@ -1206,6 +1207,11 @@ canvas.addEventListener('mousedown', (e) => {
 });
 window.addEventListener('mouseup', () => { isMouseDown = false; });
 window.addEventListener('blur', () => { isMouseDown = false; });
+window.addEventListener('arcadeorientationlock', () => {
+    isMouseDown = false;
+    activeGameTouchId = null;
+    isDraggingLaserAim = false;
+});
 
 let activeGameTouchId = null;
 canvas.addEventListener('touchstart', (e) => {
@@ -2187,8 +2193,9 @@ function drawRightTacticalDock(now) {
 // 11. VÒNG LẶP CHÍNH 60 FPS (GAME LOOP)
 // ==========================================
 function gameLoop(time) {
-    if (document.hidden) {
+    if (document.hidden || window.arcadeIsPortraitLocked) {
         isMouseDown = false;
+        activeGameTouchId = null;
         requestAnimationFrame(gameLoop);
         return;
     }

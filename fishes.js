@@ -374,9 +374,13 @@ function initFishSpawners() {
         if (fishes.length > 0) fishes[fishes.length - 1].x = canvas.width * 0.72;
     }, 150);
 
-    setInterval(() => spawnRegularOrLargeFish(false), window.arcadeIsMobileGame ? 900 : 600);
     setInterval(() => {
-        if (!document.hidden && countActiveBosses() < 3) {
+        if (!document.hidden && !window.arcadeIsPortraitLocked) {
+            spawnRegularOrLargeFish(false);
+        }
+    }, window.arcadeIsMobileGame ? 900 : 600);
+    setInterval(() => {
+        if (!document.hidden && !window.arcadeIsPortraitLocked && countActiveBosses() < 3) {
             spawnBoss();
         }
     }, 11000);
