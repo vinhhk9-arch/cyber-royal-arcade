@@ -60,8 +60,8 @@
     </style>
     <link rel="stylesheet" href="mobile.css">
 </head>
-<body class="relative w-full min-h-screen bg-[#05020a]">
-    <div id="gameStage" data-pc-width="1280" data-pc-height="630" class="arcade-ui-stage relative w-full min-h-screen flex flex-col justify-between bg-gradient-to-b from-[#0b0316] via-[#05020a] to-[#020105]">
+<body class="doden-page relative w-full min-h-screen bg-[#05020a]">
+    <div id="gameStage" data-pc-width="1060" data-pc-height="530" class="arcade-ui-stage relative w-full min-h-screen flex flex-col justify-between bg-gradient-to-b from-[#0b0316] via-[#05020a] to-[#020105]">
 
     <!-- Fullscreen FX Canvas for Coin Rain, Fireworks & Win/Lose Modals -->
     <canvas id="fxCanvas" class="fixed inset-0 pointer-events-none z-40"></canvas>
@@ -704,6 +704,8 @@
                     alpha: 1, decay: 0.014 + Math.random() * 0.015
                 });
             }
+
+            startFxLoop();
         }
 
         function triggerLoseEffects(betAmount) {
@@ -713,17 +715,21 @@
             loseOverlayEl.classList.add('flex');
         }
 
-        let lastFxDisplayFrame = -Infinity;
-        function animateFxLoop(frameTime = performance.now()) {
-            // Skip empty effect frames on slower phones; when there are effects, animate normally.
-            if (document.hidden) { requestAnimationFrame(animateFxLoop); return; }
-            if (window.matchMedia('(pointer: coarse)').matches &&
-                fxCoins.length === 0 && fxParticles.length === 0 && winRaysAlpha < .01 &&
-                frameTime - lastFxDisplayFrame < 60) {
-                requestAnimationFrame(animateFxLoop);
+        let fxLoopRunning = false;
+        function startFxLoop() {
+            if (fxLoopRunning) return;
+            fxLoopRunning = true;
+            requestAnimationFrame(animateFxLoop);
+        }
+
+        function animateFxLoop() {
+            const hasActiveFx = fxCoins.length > 0 || fxParticles.length > 0 || winRaysAlpha >= 0.01;
+            if (!hasActiveFx) {
+                fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+                fxLoopRunning = false;
                 return;
             }
-            lastFxDisplayFrame = frameTime;
+            if (document.hidden) { requestAnimationFrame(animateFxLoop); return; }
             fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
 
             if (winRaysAlpha > 0.01) {
@@ -1014,7 +1020,6 @@
             renderStreakHistory();
             selectGate('RED');
             resizeFxCanvas();
-            animateFxLoop();
         };
     </script>
 </body>

@@ -180,6 +180,68 @@ html.arcade-pc-landscape .lg\:grid-cols-12 { grid-template-columns: repeat(12, m
 
 html.arcade-pc-landscape.arcade-wide-pc .xl\:flex { display: flex; }
 
+/* Disable expensive mobile backdrop-filter blurs and idle ping repaints */
+html.arcade-pc-landscape .backdrop-blur-md,
+html.arcade-pc-landscape .backdrop-blur-xl,
+html.arcade-pc-landscape .backdrop-blur-sm {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html.arcade-pc-landscape .animate-ping {
+  animation: none !important;
+}
+
+/* Compact Bắn Cá topbar so all controls stay on one horizontal row at 960x520 */
+html.arcade-pc-landscape:not(.arcade-wide-pc) .game-topbar .md\:min-w-\[350px\] {
+  min-width: 245px;
+}
+
+html.arcade-pc-landscape:not(.arcade-wide-pc) .game-topbar .md\:w-44 {
+  width: 7.5rem;
+}
+
+/* Compact Đỏ Đen 3-column PC layout at 1060x530 for larger mobile scale & text */
+html.arcade-pc-landscape body.doden-page header {
+  padding: 8px 14px;
+}
+
+html.arcade-pc-landscape body.doden-page main {
+  gap: 14px;
+  padding: 10px 14px;
+}
+
+html.arcade-pc-landscape body.doden-page main > div {
+  gap: 10px;
+}
+
+html.arcade-pc-landscape body.doden-page #walletCard,
+html.arcade-pc-landscape body.doden-page main > div:first-child > div:last-child,
+html.arcade-pc-landscape body.doden-page main > div:last-child > div {
+  padding: 12px;
+  gap: 8px;
+}
+
+html.arcade-pc-landscape body.doden-page #wheelCanvas {
+  width: 340px !important;
+  height: 340px !important;
+}
+
+html.arcade-pc-landscape body.doden-page .gate-btn {
+  padding: 9px 11px;
+}
+
+html.arcade-pc-landscape body.doden-page #allInBtn {
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+
+html.arcade-pc-landscape body.doden-page #spinBtn {
+  margin-top: 4px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
 /* =========================================================
    MOBILE PORTRAIT LOCK OVERLAY (MANDATORY LANDSCAPE)
    ========================================================= */

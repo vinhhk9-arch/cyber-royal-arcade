@@ -1,6 +1,7 @@
-const CACHE = 'cyber-royal-arcade-v3';
+const CACHE = 'cyber-royal-arcade-v4';
 const ASSETS = ['./','./index.html','./sanhcho.html','./banca.html','./doden.html',
     './tailwind.css','./mobile.css','./mobile.js','./fishes.js','./game.js',
+    './images/sanh-banca.png','./images/sanh-doden.png',
     './manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png'];
 self.addEventListener('install', e => {
     e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
