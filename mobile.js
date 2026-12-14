@@ -177,10 +177,21 @@
 
     let previousSignature = '';
 
+    function isTypingInField() {
+        const el = document.activeElement;
+        if (!el) return false;
+        const tag = (el.tagName || '').toUpperCase();
+        return tag === 'INPUT' || tag === 'TEXTAREA' || el.isContentEditable;
+    }
+
     function fitStage() {
         const stage = getStage();
         const { w, h, left, top } = viewportSize();
         const mobile = isMobileDevice();
+        // Avoid shrinking the landscape stage while mobile soft keyboard is open on an input
+        if (mobile && w >= h && isTypingInField() && document.documentElement.classList.contains('arcade-pc-landscape')) {
+            return;
+        }
         const portraitLocked = mobile && h > w;
         const insets = mobile ? readSafeInsets() : { top: 0, right: 0, bottom: 0, left: 0 };
 
@@ -326,6 +337,9 @@
     window.addEventListener('DOMContentLoaded', scheduleFit, { once: true });
     window.addEventListener('load', scheduleFit, { once: true });
     window.addEventListener('resize', fitStage, { passive: true });
+    document.addEventListener('focusout', () => {
+        setTimeout(() => { previousSignature = ''; fitStage(); }, 180);
+    }, { passive: true });
 
     if (window.visualViewport) {
         window.visualViewport.addEventListener('resize', fitStage, { passive: true });

@@ -47,8 +47,10 @@ function loadWalletFromStorage() {
     }
 }
 
-function saveWalletToStorage(newScore, broadcast = true) {
-    score = Math.max(0, Math.round(newScore));
+function saveWalletToStorage(newScore, broadcast = true, reason = 'game') {
+    const nextVal = Math.max(0, Math.round(newScore));
+    const delta = nextVal - score;
+    score = nextVal;
     updateFormattedScore();
     try {
         localStorage.setItem(WALLET_KEY, String(score));
@@ -56,19 +58,28 @@ function saveWalletToStorage(newScore, broadcast = true) {
             walletChannel.postMessage({ type: 'WALLET_UPDATE', coins: score, source: 'banca' });
         }
     } catch (e) {}
+    if (window.ArcadeDB && delta !== 0) {
+        window.ArcadeDB.queueCoinDelta(delta, reason, reason === 'free_topup');
+    }
 }
 
 function flushPendingCoinsToWallet() {
     if (pendingScore > 0) {
-        score += pendingScore;
+        const added = pendingScore;
         pendingScore = 0;
         flyingCoins.length = 0;
+        saveWalletToStorage(score + added, true, 'game');
     }
-    saveWalletToStorage(score, true);
 }
 
-function navigateWithWalletSync(targetFile) {
+async function navigateWithWalletSync(targetFile) {
     flushPendingCoinsToWallet();
+    if (window.BancaMultiplayer) {
+        await window.BancaMultiplayer.leaveChannel();
+    }
+    if (window.ArcadeDB) {
+        await window.ArcadeDB.flushCoinDelta();
+    }
     window.location.href = targetFile;
 }
 
@@ -450,6 +461,36 @@ const SKILLS_CONFIG = {
     }
 };
 
+const skillInventory = {
+    freeze: 0,
+    laser: 0,
+    electric: 0
+};
+
+function syncSkillInventoryFromProfile(profile, showGiftToast = false) {
+    if (!profile) return;
+    const nextFreeze = Math.max(0, Number(profile.freeze_qty) || 0);
+    const nextLaser = Math.max(0, Number(profile.laser_qty) || 0);
+    const nextElectric = Math.max(0, Number(profile.electric_qty) || 0);
+
+    if (showGiftToast) {
+        const dF = nextFreeze - skillInventory.freeze;
+        const dL = nextLaser - skillInventory.laser;
+        const dE = nextElectric - skillInventory.electric;
+        const parts = [];
+        if (dF > 0) parts.push(`+${dF} ❄️ Đóng Băng`);
+        if (dL > 0) parts.push(`+${dL} 🔴 Laze`);
+        if (dE > 0) parts.push(`+${dE} ⚡ Đạn Điện`);
+        if (parts.length > 0 && typeof addFloatingText === 'function') {
+            addFloatingText(canvas.width / 2, canvas.height / 2 - 80, `🎁 NHẬN QUÀ ADMIN: ${parts.join(' • ')}`, '#4ade80', 1.15);
+        }
+    }
+
+    skillInventory.freeze = nextFreeze;
+    skillInventory.laser = nextLaser;
+    skillInventory.electric = nextElectric;
+}
+
 let freezeFramesRemaining = 0;
 const FREEZE_DURATION_FRAMES = 360;
 // Tỉ lệ đóng băng theo loại cá (cá càng to, boss càng dễ kháng băng)
@@ -595,8 +636,41 @@ const activeLasers = [];
 const lightningArcs = [];
 
 // ==========================================
-// 4. BỐ CỤC MÀN HÌNH & BỘ ĐỆM NỀN
+// 4. BỐ CỤC BÀN BẮN CÁ 4 NGƯỜI (1152x576 CHUẨN ĐỒNG BỘ MỌI THIẾT BỊ)
 // ==========================================
+const WORLD_W = 1152;
+const WORLD_H = 576;
+
+const SEAT_POSITIONS = [
+    { x: 345, y: WORLD_H - 42, isTop: false, label: 'GHẾ 1' },
+    { x: 750, y: WORLD_H - 42, isTop: false, label: 'GHẾ 2' },
+    { x: 345, y: 84,           isTop: true,  label: 'GHẾ 3' },
+    { x: 750, y: 84,           isTop: true,  label: 'GHẾ 4' }
+];
+
+const teammateVisualCoins = [];
+
+function getMySeatIndex() {
+    return window.BancaMultiplayer ? window.BancaMultiplayer.getMySeat() : 0;
+}
+
+function getMyUserId() {
+    return window.BancaMultiplayer ? window.BancaMultiplayer.getMyUserId() : 'local';
+}
+
+function getMyNickname() {
+    return window.BancaMultiplayer ? window.BancaMultiplayer.getMyNickname() : 'Người Chơi';
+}
+
+function clientToOcean(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return { x: WORLD_W / 2, y: WORLD_H / 2 };
+    return {
+        x: (clientX - rect.left) * (WORLD_W / rect.width),
+        y: (clientY - rect.top) * (WORLD_H / rect.height)
+    };
+}
+
 function rebuildBackgroundCache() {
     bgCacheCanvas.width = canvas.width;
     bgCacheCanvas.height = canvas.height;
@@ -611,7 +685,7 @@ function rebuildBackgroundCache() {
 
     bgCacheCtx.strokeStyle = 'rgba(56, 189, 248, 0.03)';
     bgCacheCtx.lineWidth = 1;
-    const step = 95;
+    const step = 96;
     bgCacheCtx.beginPath();
     for (let x = 0; x < canvas.width; x += step) {
         bgCacheCtx.moveTo(x, 0);
@@ -625,66 +699,61 @@ function rebuildBackgroundCache() {
 }
 
 function updateLayout() {
-    // gameStage can be scaled/rotated on mobile; canvas drawing stays in stage coordinates.
-    const stage = document.getElementById('gameStage');
-    const targetWidth = Math.round(stage ? stage.clientWidth : window.innerWidth);
-    const targetHeight = Math.round(stage ? stage.clientHeight : window.innerHeight);
-    if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
-        canvas.width = targetWidth;
-        canvas.height = targetHeight;
+    if (canvas.width !== WORLD_W || canvas.height !== WORLD_H) {
+        canvas.width = WORLD_W;
+        canvas.height = WORLD_H;
         rebuildBackgroundCache();
     }
 
-    cannon.x = canvas.width / 2;
-    cannon.y = canvas.height - 44;
+    const seatIdx = getMySeatIndex();
+    const seatPos = SEAT_POSITIONS[seatIdx] || SEAT_POSITIONS[0];
+    cannon.x = seatPos.x;
+    cannon.y = seatPos.y;
 
-    cannon.minusBtn.x = cannon.x - 76;
-    cannon.minusBtn.y = cannon.y + 8;
-    cannon.plusBtn.x = cannon.x + 76;
-    cannon.plusBtn.y = cannon.y + 8;
+    const btnOffsetY = seatPos.isTop ? -6 : 6;
+    cannon.minusBtn.x = cannon.x - 68;
+    cannon.minusBtn.y = cannon.y + btnOffsetY;
+    cannon.plusBtn.x = cannon.x + 68;
+    cannon.plusBtn.y = cannon.y + btnOffsetY;
 
-    const isCompact = canvas.width < 760;
-    const sideOffset = isCompact ? 110 : 128;
+    // Khay Ví Xu cố định góc dưới trái (không bao giờ đụng 4 ghế pháo)
+    cannon.coinBox.w = 188;
+    cannon.coinBox.h = 60;
+    cannon.coinBox.x = 12;
+    cannon.coinBox.y = WORLD_H - cannon.coinBox.h - 8;
 
-    cannon.coinBox.w = isCompact ? 160 : 215;
-    cannon.coinBox.h = isCompact ? 56 : 64;
-    cannon.coinBox.x = Math.max(10, cannon.x - sideOffset - cannon.coinBox.w);
-    cannon.coinBox.y = canvas.height - cannon.coinBox.h - 8;
-
-    cannon.coinBox.coinTargetX = cannon.coinBox.x + 28;
+    cannon.coinBox.coinTargetX = cannon.coinBox.x + 25;
     cannon.coinBox.coinTargetY = cannon.coinBox.y + cannon.coinBox.h / 2;
 
     cannon.rechargeBtn.w = cannon.coinBox.w;
-    cannon.rechargeBtn.h = 28;
+    cannon.rechargeBtn.h = 27;
     cannon.rechargeBtn.x = cannon.coinBox.x;
-    cannon.rechargeBtn.y = cannon.coinBox.y - 33;
+    cannon.rechargeBtn.y = cannon.coinBox.y - 31;
 
-    const rightDockX = Math.min(
-        canvas.width - (isCompact ? 185 : 228) - 10,
-        cannon.x + sideOffset
-    );
-    const rightDockW = isCompact ? 180 : 222;
+    // Khay Kỹ năng cố định góc dưới phải (thuận tay ngón cái trên cả PC & Mobile)
+    const rightDockW = 206;
+    const rightDockX = WORLD_W - rightDockW - 12;
     const halfW = (rightDockW - 6) / 2;
 
     cannon.autoBtn.w = halfW;
-    cannon.autoBtn.h = 28;
+    cannon.autoBtn.h = 27;
     cannon.autoBtn.x = rightDockX;
-    cannon.autoBtn.y = canvas.height - 70;
+    cannon.autoBtn.y = WORLD_H - 68;
 
     cannon.lockBtn.w = halfW;
-    cannon.lockBtn.h = 28;
+    cannon.lockBtn.h = 27;
     cannon.lockBtn.x = rightDockX + halfW + 6;
-    cannon.lockBtn.y = canvas.height - 70;
+    cannon.lockBtn.y = WORLD_H - 68;
 
     cannon.summonBtn.w = rightDockW;
-    cannon.summonBtn.h = 28;
+    cannon.summonBtn.h = 27;
     cannon.summonBtn.x = rightDockX;
-    cannon.summonBtn.y = canvas.height - 36;
+    cannon.summonBtn.y = WORLD_H - 35;
 
-    const skillGap = 6;
+    const skillGap = 5;
     const skillW = (rightDockW - skillGap * 2) / 3;
-    const skillH = 54;
-    const skillY = canvas.height - 130;
+    const skillH = 52;
+    const skillY = WORLD_H - 126;
 
     cannon.skillBtns.freeze = { x: rightDockX, y: skillY, w: skillW, h: skillH, hover: false };
     cannon.skillBtns.laser = { x: rightDockX + skillW + skillGap, y: skillY, w: skillW, h: skillH, hover: false };
@@ -805,12 +874,13 @@ function activateSupportSkill(skillId) {
         return;
     }
 
-    if (score < cfg.cost) {
+    const hasStock = (skillInventory[skillId] || 0) > 0;
+    if (!hasStock && score < cfg.cost) {
         coinBoxPulse = 1.4;
         addFloatingText(
             cannon.coinBox.x + cannon.coinBox.w / 2,
             cannon.coinBox.y - 50,
-            `⚠️ CẦN ${cfg.cost.toLocaleString('vi-VN')} XU!`,
+            `⚠️ HẾT LƯỢT & CẦN ${cfg.cost.toLocaleString('vi-VN')} XU!`,
             '#f43f5e',
             1.0
         );
@@ -818,12 +888,25 @@ function activateSupportSkill(skillId) {
     }
 
     if (skillId === 'freeze') {
-        saveWalletToStorage(score - cfg.cost, true);
+        let costLabel = `-${cfg.cost} XU`;
+        if (hasStock) {
+            skillInventory.freeze = Math.max(0, skillInventory.freeze - 1);
+            costLabel = `MIỄN PHÍ • CÒN x${skillInventory.freeze}`;
+            if (window.ArcadeDB) window.ArcadeDB.consumeSkillItem('freeze');
+        } else {
+            saveWalletToStorage(score - cfg.cost, true);
+        }
         cfg.lastUsed = now;
         sound.playFreezeSkill();
         freezeFramesRemaining = FREEZE_DURATION_FRAMES;
         screenShake = 10;
         const freezeResult = applyFreezeChance();
+        if (window.BancaMultiplayer) {
+            window.BancaMultiplayer.broadcastSkill({
+                type: 'freeze',
+                fids: freezeResult.frozenFids
+            });
+        }
 
         shockwaves.push({
             x: cannon.x,
@@ -835,7 +918,7 @@ function activateSupportSkill(skillId) {
             lineWidth: 10
         });
 
-        addFloatingText(canvas.width / 2, canvas.height / 2 - 40, `❄️ ĐÓNG BĂNG ${freezeResult.frozen}/${freezeResult.total} CÁ (-${cfg.cost} XU) ❄️`, '#38bdf8', 1.15);
+        addFloatingText(canvas.width / 2, canvas.height / 2 - 40, `❄️ ĐÓNG BĂNG ${freezeResult.frozen}/${freezeResult.total} CÁ (${costLabel}) ❄️`, '#38bdf8', 1.15);
 
     } else if (skillId === 'laser') {
         sound.playLaserAimReady();
@@ -844,19 +927,34 @@ function activateSupportSkill(skillId) {
         addFloatingText(
             cannon.x,
             cannon.y - 110,
-            '🎯 CHẠM VUỐT ĐỂ NGẮM ĐƯỜNG LAZE • NHẢ TAY / ẤN ĐỂ KHAI HỎA!',
+            hasStock
+                ? `🎯 NGẮM LAZE (DÙNG KHO x${skillInventory.laser}) • NHẢ TAY / ẤN ĐỂ KHAI HỎA!`
+                : '🎯 CHẠM VUỐT ĐỂ NGẮM ĐƯỜNG LAZE • NHẢ TAY / ẤN ĐỂ KHAI HỎA!',
             '#f472b6',
             1.05
         );
 
     } else if (skillId === 'electric') {
-        saveWalletToStorage(score - cfg.cost, true);
+        let costLabel = `-1.200 XU`;
+        if (hasStock) {
+            skillInventory.electric = Math.max(0, skillInventory.electric - 1);
+            costLabel = `MIỄN PHÍ • CÒN x${skillInventory.electric}`;
+            if (window.ArcadeDB) window.ArcadeDB.consumeSkillItem('electric');
+        } else {
+            saveWalletToStorage(score - cfg.cost, true);
+        }
         cfg.lastUsed = now;
         sound.playElectricZap();
         electricPinFramesRemaining = 1200;
         screenShake = 12;
 
         pinnedElectricTarget = getLockedTarget();
+        if (window.BancaMultiplayer) {
+            window.BancaMultiplayer.broadcastSkill({
+                type: 'electric',
+                tf: pinnedElectricTarget ? pinnedElectricTarget.fid : 0
+            });
+        }
 
         shockwaves.push({
             x: cannon.x,
@@ -871,7 +969,7 @@ function activateSupportSkill(skillId) {
         addFloatingText(
             canvas.width / 2,
             canvas.height / 2 - 50,
-            `⚡ BẬT ĐẠN ĐIỆN GHIM TÂM 20 GIÂY (-1.200 XU) • ẤN VÀO CÁ ĐỂ KHÓA MỤC TIÊU!`,
+            `⚡ BẬT ĐẠN ĐIỆN GHIM TÂM 20 GIÂY (${costLabel}) • ẤN VÀO CÁ ĐỂ KHÓA MỤC TIÊU!`,
             '#facc15',
             1.1
         );
@@ -882,15 +980,23 @@ function fireAimedLaser() {
     if (!laserAimMode) return;
     const cfg = SKILLS_CONFIG.laser;
     const now = performance.now();
+    const hasStock = skillInventory.laser > 0;
 
-    if (score < cfg.cost) {
+    if (!hasStock && score < cfg.cost) {
         laserAimMode = false;
         coinBoxPulse = 1.4;
-        addFloatingText(cannon.x, cannon.y - 90, '⚠️ KHÔNG ĐỦ 600 XU ĐỂ BẮN LAZE!', '#f43f5e', 1.0);
+        addFloatingText(cannon.x, cannon.y - 90, '⚠️ HẾT LƯỢT & KHÔNG ĐỦ 600 XU ĐỂ BẮN LAZE!', '#f43f5e', 1.0);
         return;
     }
 
-    saveWalletToStorage(score - cfg.cost, true);
+    let costLabel = `-${cfg.cost} XU`;
+    if (hasStock) {
+        skillInventory.laser = Math.max(0, skillInventory.laser - 1);
+        costLabel = `MIỄN PHÍ • CÒN x${skillInventory.laser}`;
+        if (window.ArcadeDB) window.ArcadeDB.consumeSkillItem('laser');
+    } else {
+        saveWalletToStorage(score - cfg.cost, true);
+    }
     cfg.lastUsed = now;
     laserAimMode = false;
     isDraggingLaserAim = false;
@@ -906,13 +1012,22 @@ function fireAimedLaser() {
         life: 65,
         maxLife: 65,
         width: 78,
-        tickCounter: 0
+        tickCounter: 0,
+        ownerId: getMyUserId(),
+        ownerNick: getMyNickname()
     });
+
+    if (window.BancaMultiplayer) {
+        window.BancaMultiplayer.broadcastSkill({
+            type: 'laser',
+            a: Number(cannon.angle.toFixed(3))
+        });
+    }
 
     addFloatingText(
         cannon.x + Math.cos(cannon.angle) * 140,
         cannon.y + Math.sin(cannon.angle) * 140,
-        `⚡ KHAI HỎA LAZE XUYÊN THẤU (-${cfg.cost} XU)! ⚡`,
+        `⚡ KHAI HỎA LAZE XUYÊN THẤU (${costLabel})! ⚡`,
         '#f472b6',
         1.2
     );
@@ -938,10 +1053,22 @@ function findFishAtPoint(px, py) {
 // ==========================================
 // 7. NGẮM BẮN, ĐẠN ĐIỆN GHIM TÂM & VA CHẠM
 // ==========================================
-function clampTurretAngle(rawAngle) {
+function clampTurretAngleForSeat(rawAngle, seatIdx = getMySeatIndex()) {
+    const seatPos = SEAT_POSITIONS[seatIdx] || SEAT_POSITIONS[0];
+    if (seatPos.isTop) {
+        // Ghế trên (Seat 2, 3) bắn hướng xuống lòng đại dương [0.10 .. PI - 0.10]
+        if (rawAngle < 0) {
+            return rawAngle > -Math.PI / 2 ? 0.10 : Math.PI - 0.10;
+        }
+        return Math.max(0.10, Math.min(Math.PI - 0.10, rawAngle));
+    }
     if (rawAngle > -0.10 && rawAngle < Math.PI / 2) return -0.10;
     if (rawAngle >= Math.PI / 2 || rawAngle < -Math.PI + 0.10) return -Math.PI + 0.10;
     return rawAngle;
+}
+
+function clampTurretAngle(rawAngle) {
+    return clampTurretAngleForSeat(rawAngle, getMySeatIndex());
 }
 
 function updateAimAngle(clientX, clientY) {
@@ -949,6 +1076,9 @@ function updateAimAngle(clientX, clientY) {
     mouse.y = clientY;
     if (laserAimMode || (!lockBoss && electricPinFramesRemaining <= 0)) {
         cannon.angle = clampTurretAngle(Math.atan2(mouse.y - cannon.y, mouse.x - cannon.x));
+        if (window.BancaMultiplayer) {
+            window.BancaMultiplayer.broadcastAim(cannon.angle, cannon.level, score);
+        }
     }
 }
 
@@ -998,13 +1128,62 @@ function triggerFreeRecharge() {
 }
 
 function addParticle(x, y, vx, vy, radius, color, decay) {
-    if (particles.length >= (window.arcadeIsMobileGame ? 38 : 65)) particles.shift();
+    if (particles.length >= (window.arcadeIsMobileGame ? 30 : 52)) particles.shift();
     particles.push({ x, y, vx, vy, radius, color, alpha: 1, decay });
 }
 
 function addFloatingText(x, y, text, color, scale = 1.0) {
-    if (floatingTexts.length >= 18) floatingTexts.shift();
+    if (floatingTexts.length >= 16) floatingTexts.shift();
     floatingTexts.push({ x, y, text, color, alpha: 1, scale });
+}
+
+function spawnTurretBullet({ seatIdx, angle, level, isElectricMode, lockedFish, ownerId, ownerNick }) {
+    const spec = TURRET_SPECS[level] || TURRET_SPECS[5];
+    const seatPos = SEAT_POSITIONS[seatIdx] || SEAT_POSITIONS[0];
+    const barrelTipDist = spec.barrelLen + 6;
+    const spawnX = seatPos.x + Math.cos(angle) * barrelTipDist;
+    const spawnY = seatPos.y + Math.sin(angle) * barrelTipDist;
+
+    if (bullets.length >= 72) {
+        bullets.shift();
+    }
+
+    bullets.push({
+        x: spawnX,
+        y: spawnY,
+        vx: Math.cos(angle) * (isElectricMode ? 24 : spec.speed),
+        vy: Math.sin(angle) * (isElectricMode ? 24 : spec.speed),
+        radius: spec.bulletRadius,
+        power: spec.damage,
+        netRadius: spec.netRadius,
+        level,
+        color: isElectricMode ? '#00f2fe' : spec.color,
+        coreColor: spec.coreColor,
+        secondary: spec.secondary,
+        bounces: 0,
+        maxBounces: 10,
+        spin: 0,
+        isElectric: isElectricMode,
+        lockedFish: isElectricMode ? lockedFish : null,
+        ownerId,
+        ownerNick,
+        seat: seatIdx
+    });
+
+    const sparkCount = window.arcadeIsMobileGame ? 2 : (isElectricMode ? 3 : (level === 5 ? 4 : 2));
+    for (let i = 0; i < sparkCount; i++) {
+        const spread = angle + (Math.random() - 0.5) * 0.8;
+        const spd = 3 + Math.random() * 4.5;
+        addParticle(
+            spawnX,
+            spawnY,
+            Math.cos(spread) * spd,
+            Math.sin(spread) * spd,
+            2.3,
+            isElectricMode ? '#fef08a' : spec.color,
+            0.11
+        );
+    }
 }
 
 function tryShoot(now) {
@@ -1025,61 +1204,56 @@ function tryShoot(now) {
     saveWalletToStorage(score - spec.cost, true);
     lastShotTime = now;
 
-    // CƠ CHẾ MỚI: Bắn càng nhanh, giáp của tất cả cá càng được buff lên (tối đa +45%)
     rapidFireArmorBuff = Math.min(0.45, rapidFireArmorBuff + 0.032);
 
     cannon.recoil = spec.recoilForce;
     cannon.muzzleFlash = 1.0;
     sound.playShoot(cannon.level, isElectricMode);
 
-    const barrelTipDist = spec.barrelLen + 8;
-    const spawnX = cannon.x + Math.cos(cannon.angle) * barrelTipDist;
-    const spawnY = cannon.y + Math.sin(cannon.angle) * barrelTipDist;
-
-    bullets.push({
-        x: spawnX,
-        y: spawnY,
-        vx: Math.cos(cannon.angle) * (isElectricMode ? 24 : spec.speed),
-        vy: Math.sin(cannon.angle) * (isElectricMode ? 24 : spec.speed),
-        radius: spec.bulletRadius,
-        power: spec.damage,
-        netRadius: spec.netRadius,
+    const lockedTarget = isElectricMode ? pinnedElectricTarget : null;
+    spawnTurretBullet({
+        seatIdx: getMySeatIndex(),
+        angle: cannon.angle,
         level: cannon.level,
-        color: isElectricMode ? '#00f2fe' : spec.color,
-        coreColor: spec.coreColor,
-        secondary: spec.secondary,
-        bounces: 0,
-        maxBounces: 10,
-        spin: 0,
-        isElectric: isElectricMode,
-        lockedFish: isElectricMode ? pinnedElectricTarget : null,
-        trail: []
+        isElectricMode,
+        lockedFish: lockedTarget,
+        ownerId: getMyUserId(),
+        ownerNick: getMyNickname()
     });
 
-    const sparkCount = isElectricMode ? 4 : (cannon.level === 5 ? 6 : 3);
-    for (let i = 0; i < sparkCount; i++) {
-        const spread = cannon.angle + (Math.random() - 0.5) * 0.8;
-        const spd = 3 + Math.random() * 5;
-        addParticle(
-            spawnX,
-            spawnY,
-            Math.cos(spread) * spd,
-            Math.sin(spread) * spd,
-            2.5,
-            isElectricMode ? '#fef08a' : spec.color,
-            0.09
-        );
+    if (window.BancaMultiplayer) {
+        window.BancaMultiplayer.broadcastShot({
+            angle: cannon.angle,
+            level: cannon.level,
+            isElectric: isElectricMode,
+            targetFid: lockedTarget ? lockedTarget.fid : 0,
+            coins: score
+        });
     }
 }
 
-function triggerElectricShockHit(hitFish, basePower) {
+function applyBulletDamage(target, dmg, ownerId, ownerNick) {
+    if (!target || target.isDead) return;
+    if (ownerId) {
+        target.lastHitBy = ownerId;
+        target.lastHitNick = ownerNick || '';
+    }
+    target.hp -= dmg;
+    if (window.BancaMultiplayer && !window.BancaMultiplayer.isHost() && target.hp <= 0) {
+        target.hp = 1;
+    }
+}
+
+function triggerElectricShockHit(hitFish, basePower, bullet = null) {
     sound.playElectricZap();
 
-    // Khi bắn quá nhanh, giáp cộng thêm vẫn giảm một phần sát thương của đạn điện
+    const ownerId = bullet ? bullet.ownerId : getMyUserId();
+    const ownerNick = bullet ? bullet.ownerNick : getMyNickname();
+    const seatPos = SEAT_POSITIONS[bullet ? bullet.seat : getMySeatIndex()] || cannon;
     const rapidPenalty = 1 - rapidFireArmorBuff * 0.65;
 
     hitFish.stunFrames = 25;
-    hitFish.hp -= basePower * 1.25 * rapidPenalty;
+    applyBulletDamage(hitFish, basePower * 1.25 * rapidPenalty, ownerId, ownerNick);
     hitFish.hitFlash = 6;
 
     let chainCount = 0;
@@ -1091,27 +1265,29 @@ function triggerElectricShockHit(hitFish, basePower) {
         const dx = other.x - hitFish.x;
         const dy = other.y - hitFish.y;
         if (dx * dx + dy * dy <= maxChainDistSq) {
-            other.hp -= basePower * 0.55 * rapidPenalty;
+            applyBulletDamage(other, basePower * 0.55 * rapidPenalty, ownerId, ownerNick);
             other.hitFlash = 5;
             other.stunFrames = 18;
 
-            lightningArcs.push({
-                x1: hitFish.x,
-                y1: hitFish.y,
-                x2: other.x,
-                y2: other.y,
-                life: 10
-            });
+            if (lightningArcs.length < 16) {
+                lightningArcs.push({
+                    x1: hitFish.x,
+                    y1: hitFish.y,
+                    x2: other.x,
+                    y2: other.y,
+                    life: 10
+                });
+            }
 
             chainCount++;
             if (chainCount >= 3) break;
         }
     }
 
-    if (Math.random() < 0.45) {
+    if (Math.random() < 0.4 && lightningArcs.length < 16) {
         lightningArcs.push({
-            x1: cannon.x + Math.cos(cannon.angle) * 75,
-            y1: cannon.y + Math.sin(cannon.angle) * 75,
+            x1: seatPos.x,
+            y1: seatPos.y,
             x2: hitFish.x,
             y2: hitFish.y,
             life: 8
@@ -1170,7 +1346,7 @@ function isUIButtonTap(clientX, clientY) {
 }
 
 canvas.addEventListener('mousemove', (e) => {
-    const {x, y} = window.arcadeToGame(e.clientX, e.clientY);
+    const {x, y} = clientToOcean(e.clientX, e.clientY);
     updateAimAngle(x, y);
     cannon.minusBtn.hover = Math.hypot(x - cannon.minusBtn.x, y - cannon.minusBtn.y) <= cannon.minusBtn.r + 4;
     cannon.plusBtn.hover = Math.hypot(x - cannon.plusBtn.x, y - cannon.plusBtn.y) <= cannon.plusBtn.r + 4;
@@ -1185,7 +1361,7 @@ canvas.addEventListener('mousemove', (e) => {
 
 canvas.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
-    const {x, y} = window.arcadeToGame(e.clientX, e.clientY);
+    const {x, y} = clientToOcean(e.clientX, e.clientY);
     sound.init();
     if (isUIButtonTap(x, y)) return;
     if (laserAimMode) {
@@ -1218,7 +1394,7 @@ canvas.addEventListener('touchstart', (e) => {
     e.preventDefault();
     if (activeGameTouchId !== null || e.changedTouches.length === 0) return;
     const t = e.changedTouches[0];
-    const {x, y} = window.arcadeToGame(t.clientX, t.clientY);
+    const {x, y} = clientToOcean(t.clientX, t.clientY);
     sound.init();
     if (isUIButtonTap(x, y)) return;
     activeGameTouchId = t.identifier;
@@ -1244,7 +1420,7 @@ canvas.addEventListener('touchmove', (e) => {
     if (activeGameTouchId === null) return;
     const t = Array.from(e.touches).find(t => t.identifier === activeGameTouchId);
     if (!t) return;
-    const {x, y} = window.arcadeToGame(t.clientX, t.clientY);
+    const {x, y} = clientToOcean(t.clientX, t.clientY);
     updateAimAngle(x, y);
 }, {passive: false});
 function finishGameTouch(e) {
@@ -1320,17 +1496,27 @@ function spawnFlyingCoin(startX, startY, value, delayFrames = 0) {
 
 // Đóng băng theo tỉ lệ: mỗi con cá tự "quay số" – con kháng băng vẫn bơi bình thường,
 // cá mới sinh ra sau đó cũng không bị đóng băng
-function applyFreezeChance() {
+function applyFreezeChance(explicitFids = null) {
     let frozen = 0;
     let total = 0;
+    const frozenFids = [];
+    const fidSet = Array.isArray(explicitFids) ? new Set(explicitFids) : null;
+
     for (let i = 0; i < fishes.length; i++) {
         const f = fishes[i];
         if (f.isDead) continue;
         total++;
-        const chance = FREEZE_CHANCE[f.tier] !== undefined ? FREEZE_CHANCE[f.tier] : 0.6;
-        if (Math.random() < chance) {
+        let shouldFreeze = false;
+        if (fidSet) {
+            shouldFreeze = fidSet.has(f.fid);
+        } else {
+            const chance = FREEZE_CHANCE[f.tier] !== undefined ? FREEZE_CHANCE[f.tier] : 0.6;
+            shouldFreeze = Math.random() < chance;
+        }
+        if (shouldFreeze) {
             f.frozenFrames = FREEZE_DURATION_FRAMES;
             frozen++;
+            if (f.fid) frozenFids.push(f.fid);
             for (let k = 0; k < 2; k++) {
                 addParticle(f.x, f.y, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, 2.5, '#bae6fd', 0.05);
             }
@@ -1338,7 +1524,7 @@ function applyFreezeChance() {
             addFloatingText(f.x, f.y - f.size, '🛡️ KHÁNG BĂNG', '#fde047', 0.85);
         }
     }
-    return { frozen, total };
+    return { frozen, total, frozenFids };
 }
 
 // ==========================================
@@ -1473,7 +1659,40 @@ function drawJackpotShow(time) {
     }
 }
 
+function spawnTeammateVisualCoins(startX, startY, targetSeatIdx, count) {
+    const dest = SEAT_POSITIONS[targetSeatIdx] || SEAT_POSITIONS[0];
+    for (let c = 0; c < count; c++) {
+        if (teammateVisualCoins.length >= 24) break;
+        const cpX = (startX + dest.x) / 2 + (Math.random() - 0.5) * 120;
+        const cpY = (startY + dest.y) / 2 - 60 - Math.random() * 50;
+        teammateVisualCoins.push({
+            startX,
+            startY,
+            cpX,
+            cpY,
+            destX: dest.x,
+            destY: dest.y,
+            t: 0,
+            speed: 0.03 + Math.random() * 0.01,
+            delay: c * 2,
+            spinPhase: Math.random() * Math.PI * 2
+        });
+    }
+}
+
+function findSeatByUserId(uid) {
+    if (uid === getMyUserId()) return getMySeatIndex();
+    if (window.BancaMultiplayer) {
+        const peer = window.BancaMultiplayer.getPeers().get(uid);
+        if (peer) return peer.seat;
+    }
+    return 0;
+}
+
 function sweepDeadFishes() {
+    // Non-host waits for Host's authoritative fish_kill event to avoid duplicate/split rewards
+    if (window.BancaMultiplayer && !window.BancaMultiplayer.isHost()) return;
+
     let foundDead = true;
     let safety = 0;
     while (foundDead && safety < 8) {
@@ -1484,54 +1703,92 @@ function sweepDeadFishes() {
             if (f.hp <= 0 && !f.isDead) {
                 f.isDead = true;
                 fishes.splice(i, 1);
-                onFishDefeated(f);
+                const killerId = f.lastHitBy || getMyUserId();
+                const killerNick = f.lastHitNick || getMyNickname();
+                if (window.BancaMultiplayer) {
+                    window.BancaMultiplayer.broadcastFishKill({
+                        fid: f.fid,
+                        killerId,
+                        killerNick,
+                        reward: f.reward,
+                        exp: f.exp,
+                        x: Math.round(f.x),
+                        y: Math.round(f.y)
+                    });
+                }
+                onFishDefeated(f, killerId, killerNick);
                 foundDead = true;
             }
         }
     }
 }
 
-function onFishDefeated(fish) {
+function onFishDefeated(fish, killerId = getMyUserId(), killerNick = getMyNickname()) {
     if (fish === pinnedElectricTarget) {
         pinnedElectricTarget = null;
     }
 
     if (fish.tier === 'special' && typeof triggerSpecialFishMechanic === 'function') {
-        triggerSpecialFishMechanic(fish);
+        triggerSpecialFishMechanic(fish, killerId, killerNick);
     }
 
+    const isMine = (killerId === getMyUserId());
     const isBoss = fish.tier === 'boss';
     const isSpecial = fish.tier === 'special';
-    const coinCount = isBoss ? 36 : (isSpecial ? 12 : (fish.tier === 'large' ? 7 : 3));
-    const baseVal = Math.floor(fish.reward / coinCount);
-    let remainder = fish.reward - baseVal * coinCount;
 
-    for (let c = 0; c < coinCount; c++) {
-        const coinValue = baseVal + (c === 0 ? remainder : 0);
-        spawnFlyingCoin(
-            fish.x + (Math.random() - 0.5) * fish.size,
-            fish.y + (Math.random() - 0.5) * fish.size,
-            coinValue,
-            c * 2
-        );
-    }
+    if (isMine) {
+        const coinCount = isBoss ? 32 : (isSpecial ? 10 : (fish.tier === 'large' ? 6 : 3));
+        const baseVal = Math.floor(fish.reward / coinCount);
+        let remainder = fish.reward - baseVal * coinCount;
 
-    addOceanExp(fish.exp || 15);
+        for (let c = 0; c < coinCount; c++) {
+            const coinValue = baseVal + (c === 0 ? remainder : 0);
+            spawnFlyingCoin(
+                fish.x + (Math.random() - 0.5) * fish.size,
+                fish.y + (Math.random() - 0.5) * fish.size,
+                coinValue,
+                c * 2
+            );
+        }
 
-    if (isBoss) {
-        sound.playBossJackpot();
-        triggerBossJackpot(fish);
+        addOceanExp(fish.exp || 15);
+
+        if (isBoss) {
+            sound.playBossJackpot();
+            triggerBossJackpot(fish);
+        } else {
+            addFloatingText(
+                fish.x,
+                fish.y - 12,
+                `+${fish.rewardFormatted || fish.reward} XU`,
+                (fish.tier === 'large' || isSpecial) ? '#fde047' : '#38bdf8',
+                (fish.tier === 'large' || isSpecial) ? 1.15 : 0.95
+            );
+        }
     } else {
-        addFloatingText(
-            fish.x,
-            fish.y - 12,
-            `+${fish.rewardFormatted || fish.reward} XU`,
-            (fish.tier === 'large' || isSpecial) ? '#fde047' : '#38bdf8',
-            (fish.tier === 'large' || isSpecial) ? 1.15 : 0.95
-        );
+        // Đồng đội kết liễu cá/Boss -> xu hiệu ứng bay về ghế đồng đội, không cộng nhầm ví mình
+        const killerSeat = findSeatByUserId(killerId);
+        spawnTeammateVisualCoins(fish.x, fish.y, killerSeat, isBoss ? 16 : (isSpecial ? 7 : 3));
+        if (isBoss) {
+            sound.playBossJackpot();
+            bossWarningBanner = {
+                alpha: 1.2,
+                text: `👑 ${killerNick.toUpperCase()} KẾT LIỄU ${fish.name}!`,
+                subtext: `HÚP TRỌN +${fish.rewardFormatted || fish.reward} XU NỔ HŨ ĐẠI BOSS!`,
+                color: '#facc15'
+            };
+        } else {
+            addFloatingText(
+                fish.x,
+                fish.y - 12,
+                `${killerNick} +${fish.rewardFormatted || fish.reward}`,
+                '#cbd5e1',
+                0.85
+            );
+        }
     }
 
-    const pCount = isBoss ? 22 : (isSpecial ? 14 : (fish.tier === 'large' ? 10 : 5));
+    const pCount = isBoss ? 18 : (isSpecial ? 10 : (fish.tier === 'large' ? 7 : 4));
     for (let p = 0; p < pCount; p++) {
         const ang = Math.random() * Math.PI * 2;
         const spd = 2 + Math.random() * (isBoss ? 7 : 4);
@@ -1542,7 +1799,7 @@ function onFishDefeated(fish) {
             Math.sin(ang) * spd,
             isBoss ? 3.5 : 2.5,
             p % 2 === 0 ? '#ffd700' : fish.primary,
-            isBoss ? 0.025 : 0.045
+            isBoss ? 0.03 : 0.055
         );
     }
 }
@@ -1607,47 +1864,38 @@ function drawBullet(b) {
         return;
     }
 
-    for (let i = 0; i < b.trail.length; i++) {
-        const pt = b.trail[i];
-        const ratio = (i + 1) / b.trail.length;
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, b.radius * ratio * 0.75, 0, Math.PI * 2);
-        ctx.fillStyle = b.color;
-        ctx.globalAlpha = ratio * 0.32;
-        ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-
+    // Vector motion tail (replaces 6-circle trail array for 80% faster 4-player rendering)
     const angle = Math.atan2(b.vy, b.vx);
     ctx.save();
     ctx.translate(b.x, b.y);
     ctx.rotate(angle);
 
-    if (b.level === 5) {
-        b.spin += 0.18;
-        ctx.fillStyle = 'rgba(255, 165, 0, 0.24)';
-        ctx.beginPath();
-        ctx.arc(0, 0, b.radius * 1.75, 0, Math.PI * 2);
-        ctx.fill();
+    ctx.fillStyle = b.color;
+    ctx.globalAlpha = 0.28;
+    ctx.beginPath();
+    ctx.ellipse(-b.radius * 1.55, 0, b.radius * 1.9, b.radius * 0.58, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
 
+    if (b.level === 5) {
         ctx.fillStyle = '#f59e0b';
         ctx.beginPath();
-        ctx.ellipse(0, 0, b.radius * 1.5, b.radius, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, b.radius * 1.45, b.radius * 0.96, 0, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.ellipse(b.radius * 0.2, 0, b.radius * 0.9, b.radius * 0.58, 0, 0, Math.PI * 2);
+        ctx.ellipse(b.radius * 0.2, 0, b.radius * 0.88, b.radius * 0.55, 0, 0, Math.PI * 2);
         ctx.fill();
     } else {
         ctx.fillStyle = b.color;
         ctx.beginPath();
-        ctx.ellipse(0, 0, b.radius * 1.75, b.radius * 0.92, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, b.radius * 1.7, b.radius * 0.9, 0, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.ellipse(b.radius * 0.3, 0, b.radius * 0.95, b.radius * 0.45, 0, 0, Math.PI * 2);
+        ctx.ellipse(b.radius * 0.3, 0, b.radius * 0.92, b.radius * 0.44, 0, 0, Math.PI * 2);
         ctx.fill();
     }
 
@@ -1741,7 +1989,8 @@ function drawAndUpdateLasers() {
                 if (proj > 0 && proj < beamLen) {
                     const perpDist = Math.abs(-dx * sinA + dy * cosA);
                     if (perpDist < f.size * 0.9 + curW * 0.6) {
-                        f.hp -= LASER_TICK_DAMAGE + (f.tier === 'boss' ? f.maxHp * 0.012 : 0);
+                        const lzDmg = LASER_TICK_DAMAGE + (f.tier === 'boss' ? f.maxHp * 0.012 : 0);
+                        applyBulletDamage(f, lzDmg, lz.ownerId, lz.ownerNick);
                         f.hitFlash = 4;
                     }
                 }
@@ -1869,11 +2118,186 @@ function drawTurretStepButton(btn, symbol) {
     ctx.restore();
 }
 
+function drawSingleTurretUnit({ seatIdx, angle, level, recoil, muzzleFlash, isElectricMode, isSelf, nickname, coins }) {
+    const seatPos = SEAT_POSITIONS[seatIdx] || SEAT_POSITIONS[0];
+    const spec = TURRET_SPECS[level] || TURRET_SPECS[5];
+    const seatAccent = (window.BancaMultiplayer && window.BancaMultiplayer.SEAT_COLORS[seatIdx]) || '#00f2fe';
+
+    // Dock base plate
+    ctx.save();
+    const dockW = 176;
+    const dockH = 48;
+    const dockY = seatPos.isTop ? 44 : (canvas.height - dockH);
+    ctx.fillStyle = isSelf ? 'rgba(15, 23, 42, 0.95)' : 'rgba(9, 15, 29, 0.88)';
+    roundRectPath(ctx, seatPos.x - dockW / 2, dockY, dockW, dockH, 16);
+    ctx.fill();
+    ctx.lineWidth = isSelf ? 2.4 : 1.7;
+    ctx.strokeStyle = isElectricMode ? '#00f2fe' : (isSelf ? '#facc15' : seatAccent);
+    ctx.stroke();
+    ctx.restore();
+
+    // Rotating Barrel
+    ctx.save();
+    ctx.translate(seatPos.x, seatPos.y);
+    ctx.rotate(angle);
+    ctx.translate(-recoil, 0);
+
+    const bLen = spec.barrelLen * 0.92;
+    const bCaliber = spec.caliber * 0.92;
+
+    if (muzzleFlash > 0.05) {
+        ctx.save();
+        ctx.translate(bLen + 5, 0);
+        ctx.fillStyle = isElectricMode ? '#00f2fe' : spec.color;
+        ctx.globalAlpha = muzzleFlash * 0.85;
+        ctx.beginPath();
+        ctx.arc(0, 0, 22 * muzzleFlash, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
+
+    if (level >= 3) {
+        ctx.fillStyle = level === 5 ? '#991b1b' : spec.secondary;
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 1.3;
+        for (const side of [-1, 1]) {
+            ctx.beginPath();
+            ctx.moveTo(10, side * (bCaliber * 0.45));
+            ctx.lineTo(24, side * (bCaliber * 0.9));
+            ctx.lineTo(bLen - 9, side * (bCaliber * 0.6));
+            ctx.lineTo(bLen - 5, side * (bCaliber * 0.45));
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+        }
+    }
+
+    ctx.fillStyle = level === 5 ? '#78350f' : '#334155';
+    roundRectPath(ctx, 8, -bCaliber / 2, bLen, bCaliber, 5);
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = isElectricMode ? '#00f2fe' : spec.color;
+    ctx.stroke();
+
+    ctx.fillStyle = isElectricMode ? '#00f2fe' : spec.color;
+    roundRectPath(ctx, 15, -bCaliber * 0.24, bLen - 10, bCaliber * 0.48, 3);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(19, -1.8, bLen - 16, 3.6);
+    ctx.restore();
+
+    // Turret Hub
+    ctx.save();
+    ctx.translate(seatPos.x, seatPos.y);
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.arc(0, 0, 33, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = isSelf ? '#facc15' : seatAccent;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+    ctx.fillStyle = '#091326';
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 11px Orbitron, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`CẤP ${level}`, 0, -3);
+
+    ctx.fillStyle = isElectricMode ? '#00f2fe' : '#fde047';
+    ctx.font = '700 9px Chakra Petch, sans-serif';
+    ctx.fillText(`-${spec.cost} XU`, 0, 9);
+    ctx.restore();
+
+    // Player Nameplate Tag
+    ctx.save();
+    const tagW = 148;
+    const tagH = 20;
+    const tagY = seatPos.isTop ? 46 : (canvas.height - 22);
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.9)';
+    roundRectPath(ctx, seatPos.x - tagW / 2, tagY, tagW, tagH, 6);
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = isSelf ? '#fde047' : seatAccent;
+    ctx.stroke();
+
+    ctx.fillStyle = isSelf ? '#fde047' : '#e2e8f0';
+    ctx.font = '800 10px Chakra Petch, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const shortName = String(nickname || 'Người Chơi').slice(0, 11);
+    const labelText = isSelf
+        ? `⭐ BẠN: ${shortName}`
+        : `${shortName} • ${(Number(coins) || 0).toLocaleString('vi-VN')}`;
+    ctx.fillText(labelText, seatPos.x, tagY + tagH / 2 + 0.5);
+    ctx.restore();
+}
+
+function drawEmptySeatSlot(seatIdx) {
+    const seatPos = SEAT_POSITIONS[seatIdx];
+    const dockW = 152;
+    const dockH = 30;
+    const dockY = seatPos.isTop ? 46 : (canvas.height - dockH - 4);
+    ctx.save();
+    ctx.globalAlpha = 0.48;
+    ctx.fillStyle = '#091122';
+    roundRectPath(ctx, seatPos.x - dockW / 2, dockY, dockW, dockH, 10);
+    ctx.fill();
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '700 10px Chakra Petch, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`🪑 ${seatPos.label} • TRỐNG`, seatPos.x, dockY + dockH / 2 + 1);
+    ctx.restore();
+}
+
 function drawTurretAndDocks(time, activeLockTarget) {
+    const mySeatIdx = getMySeatIndex();
     const spec = TURRET_SPECS[cannon.level];
     const isElectricMode = electricPinFramesRemaining > 0;
     cannon.gearAngle += isElectricMode ? 0.06 : 0.025;
 
+    // 1. Draw remote teammates & empty seats across all 4 positions
+    const occupiedSeats = new Map();
+    occupiedSeats.set(mySeatIdx, { isSelf: true });
+    if (window.BancaMultiplayer && !window.BancaMultiplayer.isSolo()) {
+        window.BancaMultiplayer.getPeers().forEach((peer) => {
+            occupiedSeats.set(peer.seat, { isSelf: false, peer });
+        });
+    }
+
+    for (let s = 0; s < SEAT_POSITIONS.length; s++) {
+        if (s === mySeatIdx) continue;
+        const entry = occupiedSeats.get(s);
+        if (entry && entry.peer) {
+            const p = entry.peer;
+            drawSingleTurretUnit({
+                seatIdx: s,
+                angle: p.angle,
+                level: p.level,
+                recoil: p.recoil,
+                muzzleFlash: p.muzzleFlash,
+                isElectricMode: p.electricFrames > 0,
+                isSelf: false,
+                nickname: p.nickname,
+                coins: p.coins
+            });
+        } else if (!window.BancaMultiplayer || !window.BancaMultiplayer.isSolo()) {
+            drawEmptySeatSlot(s);
+        }
+    }
+
+    // 2. Local aiming preview & lock reticle
     drawLaserAimPreview(time);
 
     if (!laserAimMode) {
@@ -1881,12 +2305,12 @@ function drawTurretAndDocks(time, activeLockTarget) {
         ctx.beginPath();
         ctx.setLineDash([7, 7]);
         ctx.lineDashOffset = -time * 0.05;
-        ctx.moveTo(cannon.x + Math.cos(cannon.angle) * 68, cannon.y + Math.sin(cannon.angle) * 68);
-        const aimLen = activeLockTarget ? Math.hypot(activeLockTarget.x - cannon.x, activeLockTarget.y - cannon.y) : 280;
+        ctx.moveTo(cannon.x + Math.cos(cannon.angle) * 62, cannon.y + Math.sin(cannon.angle) * 62);
+        const aimLen = activeLockTarget ? Math.hypot(activeLockTarget.x - cannon.x, activeLockTarget.y - cannon.y) : 250;
         ctx.lineTo(cannon.x + Math.cos(cannon.angle) * aimLen, cannon.y + Math.sin(cannon.angle) * aimLen);
         ctx.strokeStyle = isElectricMode ? '#00f2fe' : (activeLockTarget ? '#ef4444' : spec.color);
         ctx.globalAlpha = 0.65;
-        ctx.lineWidth = isElectricMode ? 3 : 2.2;
+        ctx.lineWidth = isElectricMode ? 2.8 : 2;
         ctx.stroke();
         ctx.restore();
     }
@@ -1896,13 +2320,13 @@ function drawTurretAndDocks(time, activeLockTarget) {
         ctx.translate(activeLockTarget.x, activeLockTarget.y);
         ctx.rotate(time * (isElectricMode ? 0.008 : 0.004));
         ctx.strokeStyle = isElectricMode ? '#00f2fe' : '#ef4444';
-        ctx.lineWidth = 2.8;
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.arc(0, 0, 34, 0, Math.PI * 2);
-        ctx.moveTo(-46, 0); ctx.lineTo(-22, 0);
-        ctx.moveTo(22, 0); ctx.lineTo(46, 0);
-        ctx.moveTo(0, -46); ctx.lineTo(0, -22);
-        ctx.moveTo(0, 22); ctx.lineTo(0, 46);
+        ctx.arc(0, 0, 32, 0, Math.PI * 2);
+        ctx.moveTo(-44, 0); ctx.lineTo(-20, 0);
+        ctx.moveTo(20, 0); ctx.lineTo(44, 0);
+        ctx.moveTo(0, -44); ctx.lineTo(0, -20);
+        ctx.moveTo(0, 20); ctx.lineTo(0, 44);
         ctx.stroke();
 
         if (isElectricMode) {
@@ -1911,125 +2335,41 @@ function drawTurretAndDocks(time, activeLockTarget) {
             ctx.fillStyle = '#fef08a';
             ctx.font = '800 11px Orbitron, sans-serif';
             ctx.textAlign = 'center';
-            ctx.fillText(`⚡ GHIM TÂM (${secLeft}s)`, 0, 48);
+            ctx.fillText(`⚡ GHIM TÂM (${secLeft}s)`, 0, 46);
         }
         ctx.restore();
     }
 
-    // Hiển thị thanh Cảnh Giác Giáp Cá khi người chơi xả đạn liên thanh
     if (rapidFireArmorBuff > 0.03) {
         const buffPct = Math.round(rapidFireArmorBuff * 100);
         ctx.save();
         ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-        roundRectPath(ctx, cannon.x - 115, canvas.height - 122, 230, 22, 6);
+        roundRectPath(ctx, WORLD_W / 2 - 110, WORLD_H - 30, 220, 20, 6);
         ctx.fill();
         ctx.strokeStyle = buffPct > 28 ? '#ef4444' : '#f59e0b';
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 1.4;
         ctx.stroke();
 
         ctx.fillStyle = buffPct > 28 ? '#fca5a5' : '#fde047';
-        ctx.font = '800 10.5px Chakra Petch, sans-serif';
+        ctx.font = '800 10px Chakra Petch, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(`🛡️ BẮN NHANH: GIÁP CÁ TĂNG +${buffPct}%`, cannon.x, canvas.height - 111);
+        ctx.fillText(`🛡️ BẮN NHANH: GIÁP CÁ +${buffPct}%`, WORLD_W / 2, WORLD_H - 20);
         ctx.restore();
     }
 
-    ctx.save();
-    const dockW = 216;
-    const dockH = 58;
-    ctx.fillStyle = '#0f172a';
-    roundRectPath(ctx, cannon.x - dockW / 2, canvas.height - dockH, dockW, dockH + 10, 22);
-    ctx.fill();
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = isElectricMode ? '#00f2fe' : '#eab308';
-    ctx.stroke();
-    ctx.restore();
-
-    ctx.save();
-    ctx.translate(cannon.x, cannon.y);
-    ctx.rotate(cannon.angle);
-    ctx.translate(-cannon.recoil, 0);
-
-    const bLen = spec.barrelLen;
-    const bCaliber = spec.caliber;
-
-    if (cannon.muzzleFlash > 0.05) {
-        ctx.save();
-        ctx.translate(bLen + 6, 0);
-        ctx.fillStyle = isElectricMode ? '#00f2fe' : spec.color;
-        ctx.globalAlpha = cannon.muzzleFlash * 0.85;
-        const flashR = 26 * cannon.muzzleFlash;
-        ctx.beginPath();
-        ctx.arc(0, 0, flashR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-    }
-
-    if (cannon.level >= 3) {
-        ctx.fillStyle = cannon.level === 5 ? '#991b1b' : spec.secondary;
-        ctx.strokeStyle = '#facc15';
-        ctx.lineWidth = 1.5;
-        for (const side of [-1, 1]) {
-            ctx.beginPath();
-            ctx.moveTo(12, side * (bCaliber * 0.45));
-            ctx.lineTo(28, side * (bCaliber * 0.92));
-            ctx.lineTo(bLen - 10, side * (bCaliber * 0.62));
-            ctx.lineTo(bLen - 6, side * (bCaliber * 0.45));
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-        }
-    }
-
-    ctx.fillStyle = cannon.level === 5 ? '#78350f' : '#334155';
-    roundRectPath(ctx, 10, -bCaliber / 2, bLen, bCaliber, 6);
-    ctx.fill();
-    ctx.lineWidth = 2.2;
-    ctx.strokeStyle = isElectricMode ? '#00f2fe' : spec.color;
-    ctx.stroke();
-
-    ctx.fillStyle = isElectricMode ? '#00f2fe' : spec.color;
-    roundRectPath(ctx, 18, -bCaliber * 0.24, bLen - 12, bCaliber * 0.48, 3);
-    ctx.fill();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(22, -2, bLen - 18, 4);
-
-    ctx.fillStyle = '#f59e0b';
-    roundRectPath(ctx, 12, -bCaliber * 0.65, 24, bCaliber * 1.3, 6);
-    ctx.fill();
-    ctx.restore();
-
-    ctx.save();
-    ctx.translate(cannon.x, cannon.y);
-
-    ctx.fillStyle = '#1e293b';
-    ctx.beginPath();
-    ctx.arc(0, 0, 39, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.lineWidth = 3.5;
-    ctx.strokeStyle = isElectricMode ? '#00f2fe' : '#facc15';
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(0, 0, 26, 0, Math.PI * 2);
-    ctx.fillStyle = '#091326';
-    ctx.fill();
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = isElectricMode ? '#fef08a' : spec.color;
-    ctx.stroke();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 13px Orbitron, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(`-${spec.cost} XU`, 0, -3);
-
-    ctx.fillStyle = isElectricMode ? '#00f2fe' : spec.color;
-    ctx.font = '700 10px Chakra Petch, sans-serif';
-    ctx.fillText(isElectricMode ? '⚡ ĐẠN ĐIỆN' : `PHÁO CẤP ${cannon.level}`, 0, 11);
-    ctx.restore();
+    // 3. Draw local player's turret & +/- step buttons
+    drawSingleTurretUnit({
+        seatIdx: mySeatIdx,
+        angle: cannon.angle,
+        level: cannon.level,
+        recoil: cannon.recoil,
+        muzzleFlash: cannon.muzzleFlash,
+        isElectricMode,
+        isSelf: true,
+        nickname: getMyNickname(),
+        coins: score
+    });
 
     drawTurretStepButton(cannon.minusBtn, '−');
     drawTurretStepButton(cannon.plusBtn, '+');
@@ -2125,14 +2465,36 @@ function drawSkillButton(btn, skillId, now) {
     ctx.font = '800 9.5px Chakra Petch, sans-serif';
     ctx.fillText(isLaserWaiting ? 'ĐANG NGẮM' : cfg.name, btn.x + btn.w / 2, btn.y + 31);
 
-    ctx.fillStyle = isElectricActive ? '#4ade80' : (onCooldown ? '#94a3b8' : '#fef08a');
+    const stockQty = skillInventory[skillId] || 0;
+    ctx.fillStyle = isElectricActive ? '#4ade80' : (onCooldown ? '#94a3b8' : (stockQty > 0 ? '#4ade80' : '#fef08a'));
     ctx.font = '900 10px Orbitron, sans-serif';
     if (isElectricActive) {
         ctx.fillText(`${Math.ceil(electricPinFramesRemaining / 60)}s`, btn.x + btn.w / 2, btn.y + 45);
     } else if (onCooldown) {
         ctx.fillText(`${((cfg.cooldown - elapsed) / 1000).toFixed(0)}s`, btn.x + btn.w / 2, btn.y + 45);
+    } else if (stockQty > 0) {
+        ctx.fillText(`KHO x${stockQty}`, btn.x + btn.w / 2, btn.y + 45);
     } else {
         ctx.fillText(`-${cfg.cost}`, btn.x + btn.w / 2, btn.y + 45);
+    }
+
+    // Highlight stock badge in top-right corner when player has free DB skill items
+    if (stockQty > 0) {
+        const badgeText = `x${stockQty}`;
+        const bw = Math.max(20, badgeText.length * 7 + 8);
+        const bx = btn.x + btn.w - bw + 3;
+        const by = btn.y - 6;
+        ctx.fillStyle = '#059669';
+        roundRectPath(ctx, bx, by, bw, 15, 7);
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = '#a7f3d0';
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 9px Orbitron, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badgeText, bx + bw / 2, by + 8);
     }
 
     ctx.restore();
@@ -2246,6 +2608,9 @@ function gameLoop(time) {
         tryShoot(time);
     }
 
+    if (window.BancaMultiplayer) {
+        window.BancaMultiplayer.stepPeersFrame();
+    }
     cannon.recoil *= 0.82;
     cannon.muzzleFlash *= 0.78;
     coinBoxPulse *= 0.85;
@@ -2306,9 +2671,6 @@ function gameLoop(time) {
             const ang = Math.atan2(b.lockedFish.y - b.y, b.lockedFish.x - b.x);
             b.vx = Math.cos(ang) * 25;
             b.vy = Math.sin(ang) * 25;
-        } else if (!b.isElectric) {
-            b.trail.push({ x: b.x, y: b.y });
-            if (b.trail.length > (b.level === 5 ? 6 : 4)) b.trail.shift();
         }
 
         b.x += b.vx;
@@ -2355,7 +2717,7 @@ function gameLoop(time) {
             const hitR = f.size * 0.85 + b.radius;
             if (dx * dx + dy * dy < hitR * hitR) {
                 hitFish = true;
-                triggerElectricShockHit(f, b.power);
+                triggerElectricShockHit(f, b.power, b);
             }
         } else {
             for (let j = fishes.length - 1; j >= 0; j--) {
@@ -2367,9 +2729,10 @@ function gameLoop(time) {
                 if (dx * dx + dy * dy < hitR * hitR) {
                     hitFish = true;
                     if (b.isElectric) {
-                        triggerElectricShockHit(f, b.power);
+                        triggerElectricShockHit(f, b.power, b);
                     } else {
                         sound.playNetHit(b.level);
+                        if (nets.length >= 18) nets.shift();
                         nets.push({
                             x: b.x,
                             y: b.y,
@@ -2388,14 +2751,14 @@ function gameLoop(time) {
                             const tdy = b.y - target.y;
                             const aoeR = b.netRadius + target.size * 0.55;
                             if (tdx * tdx + tdy * tdy <= aoeR * aoeR) {
-                                // Tính tổng giáp = Giáp gốc của cá + Buff giáp do bắn nhanh (tối đa giảm 82% sát thương)
                                 const effectiveArmor = Math.min(0.82, (target.armor || 0) + rapidFireArmorBuff);
                                 const isIced = target.frozenFrames > 0;
                                 const armorFactor = isIced
                                     ? (1 - rapidFireArmorBuff * 0.5)
                                     : (1 - effectiveArmor);
 
-                                target.hp -= b.power * armorFactor * (isIced ? 1.25 : 1.0);
+                                const dmg = b.power * armorFactor * (isIced ? 1.25 : 1.0);
+                                applyBulletDamage(target, dmg, b.ownerId, b.ownerNick);
                                 target.hitFlash = 5;
                             }
                         }
@@ -2463,6 +2826,21 @@ function gameLoop(time) {
     }
 
     drawTurretAndDocks(time, activeLockTarget);
+
+    for (let i = teammateVisualCoins.length - 1; i >= 0; i--) {
+        const vc = teammateVisualCoins[i];
+        if (vc.delay > 0) {
+            vc.delay--;
+            continue;
+        }
+        vc.t += vc.speed;
+        const t = Math.min(1, vc.t);
+        const invT = 1 - t;
+        const vx = invT * invT * vc.startX + 2 * invT * t * vc.cpX + t * t * vc.destX;
+        const vy = invT * invT * vc.startY + 2 * invT * t * vc.cpY + t * t * vc.destY;
+        drawSpinningCoin(vx, vy, 8.5, time * 0.018 + vc.spinPhase);
+        if (vc.t >= 1) teammateVisualCoins.splice(i, 1);
+    }
 
     for (let i = flyingCoins.length - 1; i >= 0; i--) {
         const fc = flyingCoins[i];
@@ -2576,10 +2954,286 @@ function gameLoop(time) {
     requestAnimationFrame(gameLoop);
 }
 
-window.onload = function () {
+function buildHostWorldSnapshot() {
+    return {
+        lv: oceanLevel,
+        exp: Math.round(currentExp),
+        list: fishes
+            .filter((f) => !f.isDead)
+            .map((f) => ({
+                ...serializeFishPacket(f),
+                fr: Math.round(f.frozenFrames || 0)
+            }))
+    };
+}
+
+function applyRemoteWorldSnapshot(snap) {
+    if (!snap || !Array.isArray(snap.list)) return;
+    if (typeof snap.lv === 'number' && snap.lv !== oceanLevel) {
+        oceanLevel = snap.lv;
+        expToNextLevel = Math.round(450 * Math.pow(1.32, oceanLevel - 1));
+        rewardMultiplier = 1 + (oceanLevel - 1) * 0.10;
+        rebuildBackgroundCache();
+    }
+    if (typeof snap.exp === 'number') {
+        currentExp = snap.exp;
+    }
+    updateProgressionHUD();
+
+    const byFid = new Map();
+    for (let i = 0; i < fishes.length; i++) {
+        if (fishes[i].fid) byFid.set(fishes[i].fid, fishes[i]);
+    }
+
+    const aliveIds = new Set();
+    for (const pkt of snap.list) {
+        aliveIds.add(pkt.fid);
+        const existing = byFid.get(pkt.fid);
+        if (existing) {
+            existing.x += (pkt.x - existing.x) * 0.35;
+            existing.dir = pkt.d;
+            existing.hp = pkt.hp;
+            existing.turnsRemaining = pkt.tr;
+            if (typeof pkt.fr === 'number') existing.frozenFrames = pkt.fr;
+        } else {
+            spawnFishFromNetwork(pkt, true);
+        }
+    }
+
+    for (let i = fishes.length - 1; i >= 0; i--) {
+        const f = fishes[i];
+        if (f.fid && !aliveIds.has(f.fid)) {
+            fishes.splice(i, 1);
+        }
+    }
+}
+
+function bindMultiplayerRoomUI(profile) {
+    const roomBtn = document.getElementById('roomPickerBtn');
+    const roomStatusText = document.getElementById('roomStatusText');
+    const roomModal = document.getElementById('roomModal');
+    const closeRoomBtn = document.getElementById('closeRoomModalBtn');
+    const seatsGrid = document.getElementById('roomSeatsGrid');
+    const customForm = document.getElementById('customRoomForm');
+    const customInput = document.getElementById('customRoomInput');
+    const soloBtn = document.getElementById('playSoloRoomBtn');
+
+    if (!window.BancaMultiplayer) return;
+
+    const openModal = () => roomModal && roomModal.classList.add('is-open');
+    const closeModal = () => roomModal && roomModal.classList.remove('is-open');
+
+    if (roomBtn) roomBtn.addEventListener('click', openModal);
+    if (closeRoomBtn) closeRoomBtn.addEventListener('click', closeModal);
+    if (roomModal) {
+        roomModal.addEventListener('click', (e) => {
+            if (e.target === roomModal) closeModal();
+        });
+    }
+
+    document.querySelectorAll('[data-room]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            const targetRoom = btn.getAttribute('data-room');
+            closeModal();
+            await window.BancaMultiplayer.joinRoom(targetRoom, 0);
+        });
+    });
+
+    if (customForm) {
+        customForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const code = (customInput.value || '').trim();
+            if (!code) return;
+            closeModal();
+            await window.BancaMultiplayer.joinRoom(code, 99);
+        });
+    }
+
+    if (soloBtn) {
+        soloBtn.addEventListener('click', async () => {
+            closeModal();
+            await window.BancaMultiplayer.joinRoom('SOLO', 0);
+        });
+    }
+
+    window.BancaMultiplayer.init(profile, {
+        getLocalCoins: () => score,
+        getLocalLevel: () => cannon.level,
+        onSeatChange: (newSeat) => {
+            updateLayout();
+            const sp = SEAT_POSITIONS[newSeat] || SEAT_POSITIONS[0];
+            cannon.angle = sp.isTop ? Math.PI / 2 : -Math.PI / 2;
+        },
+        onHostPromoted: () => {
+            if (fishes.length === 0) seedInitialOceanForHost();
+        },
+        onRoomResetWorld: (isSolo) => {
+            fishes.length = 0;
+            bullets.length = 0;
+            activeLasers.length = 0;
+            activeDrills.length = 0;
+            activeTimeBombs.length = 0;
+            updateLayout();
+            if (isSolo) seedInitialOceanForHost();
+        },
+        onRoomFull: (fullCode) => {
+            addFloatingText(WORLD_W / 2, WORLD_H / 2 - 40, `⚠️ PHÒNG ${fullCode} ĐÃ ĐỦ 4/4 NGƯỜI!`, '#f43f5e', 1.1);
+        },
+        onRequestWorldSnapshot: () => buildHostWorldSnapshot(),
+        onWorldSync: (snap) => applyRemoteWorldSnapshot(snap),
+        onRemoteFishSpawn: (pkt) => spawnFishFromNetwork(pkt, false),
+        onRemoteFishKill: (pkt) => {
+            let deadFish = null;
+            for (let i = fishes.length - 1; i >= 0; i--) {
+                if (fishes[i].fid === pkt.fid) {
+                    deadFish = fishes[i];
+                    deadFish.isDead = true;
+                    fishes.splice(i, 1);
+                    break;
+                }
+            }
+            if (deadFish) {
+                if (typeof pkt.x === 'number') deadFish.x = pkt.x;
+                if (typeof pkt.y === 'number') deadFish.y = pkt.y;
+                onFishDefeated(deadFish, pkt.killerId, pkt.killerNick);
+            }
+        },
+        onRemoteShot: (pkt, peer) => {
+            let locked = null;
+            if (pkt.el && pkt.tf) {
+                locked = fishes.find((f) => f.fid === pkt.tf) || null;
+            }
+            spawnTurretBullet({
+                seatIdx: pkt.s,
+                angle: pkt.a,
+                level: pkt.lv || 5,
+                isElectricMode: Boolean(pkt.el),
+                lockedFish: locked,
+                ownerId: pkt.u,
+                ownerNick: peer ? peer.nickname : 'Đồng Đội'
+            });
+        },
+        onRemoteSkill: (pkt, peer) => {
+            const seatPos = SEAT_POSITIONS[pkt.s] || SEAT_POSITIONS[0];
+            const actorName = pkt.nick || (peer ? peer.nickname : 'Đồng Đội');
+            if (pkt.type === 'freeze') {
+                sound.playFreezeSkill();
+                freezeFramesRemaining = FREEZE_DURATION_FRAMES;
+                applyFreezeChance(pkt.fids || []);
+                shockwaves.push({
+                    x: seatPos.x,
+                    y: seatPos.y,
+                    radius: 20,
+                    maxRadius: WORLD_W,
+                    color: '#38bdf8',
+                    alpha: 0.9,
+                    lineWidth: 8
+                });
+                addFloatingText(WORLD_W / 2, WORLD_H / 2 - 40, `❄️ ${actorName.toUpperCase()} KÍCH HOẠT ĐÓNG BĂNG!`, '#38bdf8', 1.05);
+            } else if (pkt.type === 'laser') {
+                sound.playLaserBlast();
+                screenShake = Math.max(screenShake, 10);
+                activeLasers.push({
+                    x: seatPos.x,
+                    y: seatPos.y,
+                    angle: pkt.a,
+                    life: 65,
+                    maxLife: 65,
+                    width: 72,
+                    tickCounter: 0,
+                    ownerId: pkt.u,
+                    ownerNick: actorName
+                });
+            } else if (pkt.type === 'electric') {
+                sound.playElectricZap();
+                shockwaves.push({
+                    x: seatPos.x,
+                    y: seatPos.y,
+                    radius: 15,
+                    maxRadius: 280,
+                    color: '#facc15',
+                    alpha: 0.9,
+                    lineWidth: 6
+                });
+                addFloatingText(seatPos.x, seatPos.isTop ? 130 : WORLD_H - 110, `⚡ ${actorName}: ĐẠN ĐIỆN 20S!`, '#facc15', 0.9);
+            }
+        },
+        onHostSpawnBossRequest: () => {
+            spawnBoss(null, true);
+        },
+        onRoomState: (st) => {
+            if (roomStatusText) {
+                roomStatusText.textContent = st.isSolo
+                    ? 'CHƠI ĐƠN (1/1)'
+                    : `${st.room} (${st.playerCount}/${st.maxSeats})`;
+            }
+            document.querySelectorAll('[data-room]').forEach((btn) => {
+                btn.classList.toggle('is-current', !st.isSolo && btn.getAttribute('data-room') === st.room);
+            });
+            if (seatsGrid) {
+                const bySeat = new Map();
+                st.members.forEach((m) => bySeat.set(m.seat, m));
+                const html = [];
+                for (let s = 0; s < 4; s++) {
+                    const m = bySeat.get(s);
+                    const sName = window.BancaMultiplayer.SEAT_NAMES[s];
+                    if (m) {
+                        const safeNick = String(m.nickname || 'Người Chơi')
+                            .replace(/&/g, '&amp;')
+                            .replace(/</g, '&lt;')
+                            .replace(/>/g, '&gt;');
+                        const tags = `${m.isSelf ? '⭐ Bạn' : ''}${m.isHost ? ' 👑Host' : ''}`.trim();
+                        html.push(`
+                            <div class="seat-card" style="border-color:${window.BancaMultiplayer.SEAT_COLORS[s]}66">
+                                <div class="seat-card-label">${sName} ${tags ? '• ' + tags : ''}</div>
+                                <div class="seat-card-player">${safeNick} • ${(Number(m.coins) || 0).toLocaleString('vi-VN')} XU</div>
+                            </div>
+                        `);
+                    } else {
+                        html.push(`
+                            <div class="seat-card">
+                                <div class="seat-card-label">${sName}</div>
+                                <div class="seat-card-player" style="color:#64748b;">Ghế trống — Đang chờ...</div>
+                            </div>
+                        `);
+                    }
+                }
+                seatsGrid.innerHTML = html.join('');
+            }
+            if (st.isHost && fishes.length === 0) {
+                seedInitialOceanForHost();
+            }
+        }
+    });
+}
+
+window.onload = async function () {
     score = loadWalletFromStorage();
     updateFormattedScore();
     updateLayout();
     initFishSpawners();
     requestAnimationFrame(gameLoop);
+
+    if (window.ArcadeDB) {
+        const profile = await window.ArcadeDB.requireAuth('index.html');
+        if (!profile) return;
+        score = Math.max(0, Math.round(Number(profile.coins) || 0));
+        updateFormattedScore();
+        syncSkillInventoryFromProfile(profile, false);
+        bindMultiplayerRoomUI(profile);
+
+        window.ArcadeDB.subscribeProfile((p, src) => {
+            if (src === 'realtime') {
+                score = Math.max(0, Math.round(Number(p.coins) || 0));
+                updateFormattedScore();
+                coinBoxPulse = 1.0;
+                syncSkillInventoryFromProfile(p, true);
+            } else if (src === 'skill' || src === 'load') {
+                syncSkillInventoryFromProfile(p, false);
+            }
+            if (window.BancaMultiplayer) {
+                window.BancaMultiplayer.updateMyProfile(p);
+            }
+        });
+    }
 };

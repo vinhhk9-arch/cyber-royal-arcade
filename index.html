@@ -11,19 +11,28 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <title>Cyber Royal Arcade</title>
+  <title>Đăng Nhập - Cyber Royal Arcade</title>
 
   <style>
+    @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@700;800;900&family=Chakra+Petch:wght@500;600;700;800&display=swap');
+
     * {
       box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
     }
 
     body {
       margin: 0;
       min-height: 100vh;
-      font-family: Arial, sans-serif;
-      color: white;
-      background: #101326;
+      font-family: 'Chakra Petch', system-ui, -apple-system, sans-serif;
+      color: #f8fafc;
+      background: #050816;
+      overflow: hidden;
+    }
+
+    .led-font {
+      font-family: 'Orbitron', monospace;
     }
 
     #gameStage {
@@ -32,57 +41,521 @@
       align-items: center;
       min-height: 100vh;
       width: 100%;
-      background: linear-gradient(135deg, #101326, #25204a, #111827);
+      padding: 20px 28px;
+      background:
+        radial-gradient(circle at 22% 45%, rgba(14, 165, 233, 0.22), transparent 46%),
+        radial-gradient(circle at 78% 55%, rgba(225, 29, 72, 0.22), transparent 46%),
+        radial-gradient(circle at 50% 10%, rgba(250, 204, 21, 0.14), transparent 50%),
+        linear-gradient(155deg, #040714 0%, #0a0f29 52%, #040610 100%);
     }
 
-    .container {
+    .auth-layout {
+      width: 100%;
+      max-width: 880px;
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 28px;
+      align-items: center;
+    }
+
+    .brand-col {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .brand-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      align-self: flex-start;
+      padding: 5px 12px;
+      border-radius: 9999px;
+      background: rgba(250, 204, 21, 0.14);
+      border: 1px solid rgba(250, 204, 21, 0.45);
+      color: #fde047;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    .brand-title {
+      margin: 0;
+      font-size: 38px;
+      line-height: 1.12;
+      font-weight: 900;
+      background: linear-gradient(90deg, #fef08a, #facc15, #fb923c);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .brand-desc {
+      margin: 0;
+      color: #cbd5e1;
+      font-size: 14px;
+      line-height: 1.55;
+    }
+
+    .feature-list {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 4px;
+    }
+
+    .feature-pill {
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      border-radius: 14px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #e2e8f0;
+    }
+
+    .feature-pill strong {
+      display: block;
+      color: #67e8f9;
+      font-size: 13px;
+      margin-bottom: 2px;
+    }
+
+    .auth-card {
+      background: rgba(10, 16, 36, 0.94);
+      border: 2px solid rgba(250, 204, 21, 0.5);
+      border-radius: 22px;
+      padding: 20px 22px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.68), 0 0 30px rgba(250, 204, 21, 0.12);
+    }
+
+    .auth-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      background: rgba(2, 6, 23, 0.85);
+      padding: 5px;
+      border-radius: 14px;
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      margin-bottom: 14px;
+    }
+
+    .auth-tab {
+      border: 0;
+      border-radius: 10px;
+      padding: 9px 10px;
+      background: transparent;
+      color: #94a3b8;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .auth-tab.is-active {
+      background: linear-gradient(90deg, #f59e0b, #eab308);
+      color: #090d16;
+    }
+
+    .auth-form {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .field-label {
+      font-size: 11.5px;
+      font-weight: 800;
+      color: #94a3b8;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .field-input {
+      width: 100%;
+      padding: 10px 13px;
+      border-radius: 11px;
+      border: 1.5px solid rgba(56, 189, 248, 0.35);
+      background: #020617;
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      outline: none;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .field-input:focus {
+      border-color: #facc15;
+    }
+
+    .submit-btn {
+      margin-top: 4px;
+      width: 100%;
+      padding: 12px 16px;
+      border: 1.5px solid #fef08a;
+      border-radius: 13px;
+      background: linear-gradient(90deg, #facc15, #f59e0b, #f97316);
+      color: #090d16;
+      font-family: inherit;
+      font-size: 14.5px;
+      font-weight: 900;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(245, 158, 11, 0.35);
+      transition: transform 0.12s ease, opacity 0.15s ease;
+    }
+
+    .submit-btn:active {
+      transform: scale(0.97);
+    }
+
+    .submit-btn:disabled {
+      opacity: 0.65;
+      cursor: wait;
+    }
+
+    .auth-status {
+      display: none;
+      margin-top: 10px;
+      padding: 9px 12px;
+      border-radius: 11px;
+      font-size: 12.5px;
+      font-weight: 700;
+      line-height: 1.45;
+    }
+
+    .auth-status.is-error {
+      display: block;
+      background: rgba(225, 29, 72, 0.16);
+      border: 1px solid rgba(244, 63, 94, 0.55);
+      color: #fda4af;
+    }
+
+    .auth-status.is-success {
+      display: block;
+      background: rgba(16, 185, 129, 0.16);
+      border: 1px solid rgba(52, 211, 153, 0.55);
+      color: #a7f3d0;
+    }
+
+    .signed-in-panel {
+      display: none;
+      flex-direction: column;
+      gap: 14px;
       text-align: center;
-      padding: 30px;
     }
 
-    h1 {
-      font-size: 48px;
-      margin-bottom: 12px;
+    .signed-in-panel.is-visible {
+      display: flex;
     }
 
-    p {
-      color: #c7c9dc;
-      font-size: 18px;
-      margin-bottom: 30px;
+    .welcome-user-box {
+      background: rgba(2, 6, 23, 0.85);
+      border: 1.5px solid rgba(56, 189, 248, 0.4);
+      border-radius: 15px;
+      padding: 14px;
     }
 
-    .play-button {
+    .welcome-name {
+      font-size: 19px;
+      font-weight: 900;
+      color: #a5f3fc;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .admin-tag {
       display: inline-block;
-      padding: 15px 38px;
-      border-radius: 12px;
-      background: #f5c542;
-      color: #171717;
-      text-decoration: none;
-      font-size: 20px;
-      font-weight: bold;
-      transition: 0.2s;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #facc15, #f97316);
+      color: #090d16;
+      font-size: 10.5px;
+      font-weight: 900;
     }
 
-    .play-button:hover {
-      background: #ffe082;
-      transform: translateY(-3px);
+    .welcome-email {
+      font-size: 12px;
+      color: #94a3b8;
+      margin-top: 2px;
+    }
+
+    .welcome-coins {
+      font-size: 26px;
+      font-weight: 900;
+      color: #fde047;
+      margin-top: 8px;
+    }
+
+    .secondary-btn {
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(30, 41, 59, 0.85);
+      color: #cbd5e1;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .is-hidden {
+      display: none !important;
     }
   </style>
   <link rel="stylesheet" href="mobile.css">
 </head>
 
 <body>
-  <div id="gameStage" data-pc-width="1280" data-pc-height="640" class="arcade-ui-stage">
-    <button id="arcadeFullscreenBtn" type="button" style="position:absolute;bottom:max(18px,var(--arcade-safe-bottom,18px));right:max(18px,var(--arcade-safe-right,18px))">⛶ Phóng to</button>
-    <main class="container">
-      <h1>👑 Cyber Royal Arcade</h1>
-      <p>Sẵn sàng bước vào thế giới trò chơi?</p>
+  <div id="gameStage" data-pc-width="960" data-pc-height="500" class="arcade-ui-stage">
+    <button id="arcadeFullscreenBtn" type="button" style="position:absolute;top:max(14px,var(--arcade-safe-top,14px));right:max(16px,var(--arcade-safe-right,16px))">⛶ Phóng to</button>
 
-      <a class="play-button" href="sanhcho.html">
-        Vào chơi
-      </a>
+    <main class="auth-layout">
+      <!-- Left: Brand Showcase -->
+      <section class="brand-col">
+        <span class="brand-badge">👑 CYBER ROYAL ARCADE</span>
+        <h1 class="brand-title led-font">ĐẤU TRƯỜNG<br>GIẢI TRÍ ONLINE</h1>
+        <p class="brand-desc">
+          Đăng nhập để lưu trữ <strong>Ví Xu</strong>, <strong>Nickname</strong> và kho kỹ năng <strong>Bắn Cá</strong> trực tuyến trên hệ thống Database.
+        </p>
+        <div class="feature-list">
+          <div class="feature-pill">
+            <strong>🐟 Sảnh Bắn Cá 2D</strong>
+            4 Đại Boss &amp; Đạn Pháo Lõi Rồng
+          </div>
+          <div class="feature-pill">
+            <strong>🎲 Sảnh Đỏ Đen</strong>
+            Vòng quay x2.2 &amp; Nổ Hũ x10
+          </div>
+          <div class="feature-pill">
+            <strong>💰 Đồng Bộ Tức Thì</strong>
+            Chơi xuyên suốt PC, iOS &amp; Android
+          </div>
+          <div class="feature-pill">
+            <strong>🎁 Tân Thủ +2.500 XU</strong>
+            Tự động tạo ví khi đăng ký mới
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Auth Card -->
+      <section class="auth-card">
+        <!-- Loading State -->
+        <div id="authLoadingState" style="text-align:center;padding:28px 10px;color:#94a3b8;font-weight:700;font-size:14px;">
+          ⏳ Đang kiểm tra phiên đăng nhập...
+        </div>
+
+        <!-- Already Signed In Panel -->
+        <div id="signedInPanel" class="signed-in-panel">
+          <div class="welcome-user-box">
+            <div class="welcome-name">
+              <span id="welcomeNickname">Người Chơi</span>
+              <span id="welcomeAdminTag" class="admin-tag is-hidden">ADMIN</span>
+            </div>
+            <div id="welcomeEmail" class="welcome-email"></div>
+            <div class="welcome-coins led-font"><span id="welcomeCoins">2.500</span> XU</div>
+          </div>
+
+          <a href="sanhcho.html" class="submit-btn" style="text-decoration:none;display:block;text-align:center;">
+            🎮 VÀO SẢNH CHỜ NGAY
+          </a>
+          <a id="welcomeAdminBtn" href="admin.html" class="secondary-btn is-hidden" style="text-decoration:none;display:block;text-align:center;border-color:rgba(250,204,21,0.65);color:#fde047;">
+            🛡️ MỞ TRANG QUẢN TRỊ ADMIN
+          </a>
+          <button id="logoutBtn" type="button" class="secondary-btn">🚪 Đăng xuất tài khoản</button>
+        </div>
+
+        <!-- Login / Register Forms -->
+        <div id="authFormsPanel" class="is-hidden">
+          <div class="auth-tabs" role="tablist">
+            <button id="tabLoginBtn" type="button" class="auth-tab is-active" role="tab" aria-selected="true">Đăng nhập</button>
+            <button id="tabRegisterBtn" type="button" class="auth-tab" role="tab" aria-selected="false">Đăng ký mới</button>
+          </div>
+
+          <!-- Login Form -->
+          <form id="loginForm" class="auth-form">
+            <div class="field-group">
+              <label class="field-label" for="loginEmail">Email</label>
+              <input id="loginEmail" class="field-input" type="email" autocomplete="email" placeholder="nhapemail@gmail.com" required>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="loginPassword">Mật khẩu</label>
+              <input id="loginPassword" class="field-input" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu..." minlength="6" required>
+            </div>
+            <button id="loginSubmitBtn" type="submit" class="submit-btn">⚡ ĐĂNG NHẬP VÀO GAME</button>
+          </form>
+
+          <!-- Register Form -->
+          <form id="registerForm" class="auth-form is-hidden">
+            <div class="field-group">
+              <label class="field-label" for="regNickname">Tên hiển thị (Nickname)</label>
+              <input id="regNickname" class="field-input" type="text" maxlength="18" placeholder="VD: VuaBanCa" required>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="regEmail">Email</label>
+              <input id="regEmail" class="field-input" type="email" autocomplete="email" placeholder="nhapemail@gmail.com" required>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="regPassword">Mật khẩu (tối thiểu 6 ký tự)</label>
+              <input id="regPassword" class="field-input" type="password" autocomplete="new-password" placeholder="Tạo mật khẩu..." minlength="6" required>
+            </div>
+            <button id="registerSubmitBtn" type="submit" class="submit-btn">👑 TẠO TÀI KHOẢN (+2.500 XU)</button>
+          </form>
+
+          <div id="authStatusBox" class="auth-status" role="status"></div>
+        </div>
+      </section>
     </main>
   </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
   <script src="mobile.js"></script>
+  <script src="supabase-client.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      const loadingEl = document.getElementById('authLoadingState');
+      const signedInPanel = document.getElementById('signedInPanel');
+      const formsPanel = document.getElementById('authFormsPanel');
+      const tabLoginBtn = document.getElementById('tabLoginBtn');
+      const tabRegisterBtn = document.getElementById('tabRegisterBtn');
+      const loginForm = document.getElementById('loginForm');
+      const registerForm = document.getElementById('registerForm');
+      const statusBox = document.getElementById('authStatusBox');
+      const loginSubmitBtn = document.getElementById('loginSubmitBtn');
+      const registerSubmitBtn = document.getElementById('registerSubmitBtn');
+
+      function showStatus(message, type) {
+        statusBox.textContent = message;
+        statusBox.className = 'auth-status ' + (type === 'success' ? 'is-success' : 'is-error');
+      }
+
+      function clearStatus() {
+        statusBox.textContent = '';
+        statusBox.className = 'auth-status';
+      }
+
+      function switchTab(mode) {
+        clearStatus();
+        const isLogin = mode === 'login';
+        tabLoginBtn.classList.toggle('is-active', isLogin);
+        tabRegisterBtn.classList.toggle('is-active', !isLogin);
+        tabLoginBtn.setAttribute('aria-selected', String(isLogin));
+        tabRegisterBtn.setAttribute('aria-selected', String(!isLogin));
+        loginForm.classList.toggle('is-hidden', !isLogin);
+        registerForm.classList.toggle('is-hidden', isLogin);
+      }
+
+      function showSignedIn(profile) {
+        loadingEl.classList.add('is-hidden');
+        formsPanel.classList.add('is-hidden');
+        signedInPanel.classList.add('is-visible');
+        document.getElementById('welcomeNickname').textContent = profile.nickname || 'Người Chơi';
+        document.getElementById('welcomeEmail').textContent = profile.email || '';
+        document.getElementById('welcomeCoins').textContent = (Number(profile.coins) || 0).toLocaleString('vi-VN');
+        const isAdmin = profile.role === 'admin';
+        document.getElementById('welcomeAdminTag').classList.toggle('is-hidden', !isAdmin);
+        document.getElementById('welcomeAdminBtn').classList.toggle('is-hidden', !isAdmin);
+      }
+
+      function showForms() {
+        loadingEl.classList.add('is-hidden');
+        signedInPanel.classList.remove('is-visible');
+        formsPanel.classList.remove('is-hidden');
+      }
+
+      tabLoginBtn.addEventListener('click', () => switchTab('login'));
+      tabRegisterBtn.addEventListener('click', () => switchTab('register'));
+
+      loginForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        clearStatus();
+        const email = document.getElementById('loginEmail').value.trim();
+        const password = document.getElementById('loginPassword').value;
+        loginSubmitBtn.disabled = true;
+        loginSubmitBtn.textContent = '⏳ ĐANG ĐĂNG NHẬP...';
+        try {
+          await window.ArcadeDB.signIn(email, password);
+          window.location.href = 'sanhcho.html';
+        } catch (err) {
+          showStatus(window.ArcadeDB.translateAuthError(err), 'error');
+        } finally {
+          loginSubmitBtn.disabled = false;
+          loginSubmitBtn.textContent = '⚡ ĐĂNG NHẬP VÀO GAME';
+        }
+      });
+
+      registerForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        clearStatus();
+        const nickname = document.getElementById('regNickname').value.trim();
+        const email = document.getElementById('regEmail').value.trim();
+        const password = document.getElementById('regPassword').value;
+        if (!nickname) {
+          showStatus('Vui lòng nhập tên hiển thị (Nickname).', 'error');
+          return;
+        }
+        registerSubmitBtn.disabled = true;
+        registerSubmitBtn.textContent = '⏳ ĐANG TẠO TÀI KHOẢN...';
+        try {
+          const data = await window.ArcadeDB.signUp(email, password, nickname);
+          if (data && data.session) {
+            window.location.href = 'sanhcho.html';
+          } else {
+            showStatus('Đăng ký thành công! Vui lòng mở hộp thư Gmail bấm vào link xác nhận tài khoản rồi đăng nhập.', 'success');
+            document.getElementById('loginEmail').value = email;
+          }
+        } catch (err) {
+          showStatus(window.ArcadeDB.translateAuthError(err), 'error');
+        } finally {
+          registerSubmitBtn.disabled = false;
+          registerSubmitBtn.textContent = '👑 TẠO TÀI KHOẢN (+2.500 XU)';
+        }
+      });
+
+      document.getElementById('logoutBtn').addEventListener('click', async () => {
+        try {
+          await window.ArcadeDB.signOut();
+          showForms();
+          switchTab('login');
+        } catch (err) {
+          showStatus(window.ArcadeDB.translateAuthError(err), 'error');
+        }
+      });
+
+      async function bootAuth() {
+        try {
+          const { session } = await window.ArcadeDB.getSession();
+          if (session) {
+            const profile = await window.ArcadeDB.loadProfile();
+            if (profile) {
+              showSignedIn(profile);
+              return;
+            }
+          }
+          showForms();
+        } catch (err) {
+          showForms();
+          showStatus(window.ArcadeDB.translateAuthError(err), 'error');
+        }
+      }
+
+      bootAuth();
+    })();
+  </script>
 </body>
 </html>

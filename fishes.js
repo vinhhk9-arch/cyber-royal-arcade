@@ -8,6 +8,11 @@
 // Danh sách quản lý Mũi Khoan và Bom Hẹn Giờ 3 Giây đang hoạt động
 const activeDrills = [];
 const activeTimeBombs = [];
+let nextFishUid = 1;
+
+function isMultiplayerHost() {
+    return !window.BancaMultiplayer || window.BancaMultiplayer.isHost();
+}
 
 // 1. DANH SÁCH CÁ THƯỜNG, CÁ LỚN & 3 CÁ ĐẶC BIỆT
 const FISH_CATALOG = [
@@ -249,21 +254,139 @@ function countActiveBosses() {
     return count;
 }
 
+function serializeFishPacket(f) {
+    return {
+        fid: f.fid,
+        boss: f.tier === 'boss' ? 1 : 0,
+        idx: f.catIdx || 0,
+        x: Math.round(f.x),
+        by: Math.round(f.baseY),
+        d: f.dir,
+        sp: Number(f.speed.toFixed(3)),
+        hp: Math.round(f.hp),
+        mhp: Math.round(f.maxHp),
+        rw: f.reward,
+        exp: f.exp,
+        wa: Number(f.waveAmp.toFixed(1)),
+        wf: Number(f.waveFreq.toFixed(5)),
+        wo: Number(f.waveOffset.toFixed(3)),
+        tr: f.turnsRemaining || 0
+    };
+}
+
+function spawnFishFromNetwork(pkt, silentBossBanner = false) {
+    if (!pkt || !pkt.fid) return null;
+    for (let i = 0; i < fishes.length; i++) {
+        if (fishes[i].fid === pkt.fid) return fishes[i];
+    }
+    if (pkt.fid >= nextFishUid) nextFishUid = pkt.fid + 1;
+
+    if (pkt.boss === 1) {
+        const chosen = BOSS_CATALOG[(pkt.idx || 0) % BOSS_CATALOG.length];
+        const formattedReward = (pkt.rw || chosen.reward).toLocaleString('vi-VN');
+        const bossObj = {
+            fid: pkt.fid,
+            catIdx: pkt.idx || 0,
+            type: chosen.id,
+            name: chosen.name,
+            tier: 'boss',
+            x: pkt.x,
+            y: pkt.by,
+            baseY: pkt.by,
+            dir: pkt.d,
+            size: chosen.size,
+            speed: pkt.sp || chosen.speed,
+            hp: pkt.hp,
+            maxHp: pkt.mhp,
+            armor: chosen.armor || 0.3,
+            reward: pkt.rw,
+            rewardFormatted: formattedReward,
+            bossTagText: `👑 ${chosen.name} (+${formattedReward} XU)`,
+            exp: pkt.exp || chosen.exp,
+            primary: chosen.primary,
+            secondary: chosen.secondary,
+            accent: chosen.accent,
+            waveAmp: pkt.wa,
+            waveFreq: pkt.wf,
+            waveOffset: pkt.wo,
+            hitFlash: 0,
+            stunFrames: 0,
+            frozenFrames: pkt.fr || 0,
+            turnsRemaining: typeof pkt.tr === 'number' ? pkt.tr : 2,
+            isDead: false,
+            lastHitBy: null,
+            lastHitNick: ''
+        };
+        fishes.push(bossObj);
+        if (!silentBossBanner) {
+            sound.playBossSpawn();
+            bossWarningBanner = {
+                alpha: 1.0,
+                text: `⚠️ ĐẠI BOSS XUẤT HIỆN: ${chosen.name} ⚠️`,
+                subtext: `PHÒNG 4 NGƯỜI • AI HẠ GỤC BOSS NHẬN TRỌN +${formattedReward} XU!`,
+                color: chosen.primary
+            };
+        }
+        return bossObj;
+    }
+
+    const chosen = FISH_CATALOG[(pkt.idx || 0) % FISH_CATALOG.length];
+    const scaledReward = pkt.rw || chosen.reward;
+    const fishObj = {
+        fid: pkt.fid,
+        catIdx: pkt.idx || 0,
+        type: chosen.id,
+        name: chosen.name,
+        tier: chosen.tier,
+        x: pkt.x,
+        y: pkt.by,
+        baseY: pkt.by,
+        dir: pkt.d,
+        size: chosen.size,
+        speed: pkt.sp || chosen.speed,
+        hp: pkt.hp,
+        maxHp: pkt.mhp,
+        armor: chosen.armor || 0.1,
+        reward: scaledReward,
+        rewardFormatted: scaledReward.toLocaleString('vi-VN'),
+        specialTag: chosen.tier === 'special' ? `★ ${chosen.name.toUpperCase()} ★` : '',
+        exp: pkt.exp || chosen.exp,
+        primary: chosen.primary,
+        secondary: chosen.secondary,
+        accent: chosen.accent,
+        waveAmp: pkt.wa,
+        waveFreq: pkt.wf,
+        waveOffset: pkt.wo,
+        hitFlash: 0,
+        stunFrames: 0,
+        frozenFrames: pkt.fr || 0,
+        turnsRemaining: 0,
+        isDead: false,
+        lastHitBy: null,
+        lastHitNick: ''
+    };
+    fishes.push(fishObj);
+    return fishObj;
+}
+
 function spawnRegularOrLargeFish(spreadAcrossScreen = false) {
+    if (!isMultiplayerHost()) return;
     // Cá đang đóng băng không chiếm chỗ -> cá mới vẫn bơi vào bình thường khi đóng băng
     let liveFish = 0;
     for (let i = 0; i < fishes.length; i++) if (!(fishes[i].frozenFrames > 0)) liveFish++;
     if (document.hidden) return;
-    if (liveFish >= (window.arcadeIsMobileGame ? 18 : 26) ||
-        fishes.length >= (window.arcadeIsMobileGame ? 30 : 40)) return;
+    if (liveFish >= (window.arcadeIsMobileGame ? 18 : 24) ||
+        fishes.length >= (window.arcadeIsMobileGame ? 28 : 36)) return;
 
     const totalWeight = FISH_CATALOG.reduce((acc, f) => acc + f.weight, 0);
     let rand = Math.random() * totalWeight;
     let chosen = FISH_CATALOG[0];
+    let chosenIdx = 0;
     for (let i = 0; i < FISH_CATALOG.length; i++) {
         const item = FISH_CATALOG[i];
         if (rand < item.weight) {
             chosen = item;
+            chosenIdx = i;
             break;
         }
         rand -= item.weight;
@@ -271,15 +394,17 @@ function spawnRegularOrLargeFish(spreadAcrossScreen = false) {
 
     const fromLeft = Math.random() < 0.5;
     const margin = chosen.size * 2.2;
-    const yPos = 78 + Math.random() * (canvas.height - 240);
+    const yPos = 108 + Math.random() * Math.max(120, canvas.height - 225);
     const difficultyScale = 1 + (oceanLevel - 1) * 0.18;
     const scaledReward = Math.round(chosen.reward * rewardMultiplier);
 
-    fishes.push({
+    const newFish = {
+        fid: nextFishUid++,
+        catIdx: chosenIdx,
         type: chosen.id,
         name: chosen.name,
         tier: chosen.tier,
-        x: spreadAcrossScreen ? (80 + Math.random() * (canvas.width - 160)) : (fromLeft ? -margin : canvas.width + margin),
+        x: spreadAcrossScreen ? (90 + Math.random() * (canvas.width - 180)) : (fromLeft ? -margin : canvas.width + margin),
         y: yPos,
         baseY: yPos,
         dir: fromLeft ? 1 : -1,
@@ -302,29 +427,45 @@ function spawnRegularOrLargeFish(spreadAcrossScreen = false) {
         stunFrames: 0,
         frozenFrames: 0,
         turnsRemaining: 0,
-        isDead: false
-    });
+        isDead: false,
+        lastHitBy: null,
+        lastHitNick: ''
+    };
+    fishes.push(newFish);
+    if (!spreadAcrossScreen && window.BancaMultiplayer) {
+        window.BancaMultiplayer.broadcastFishSpawn(serializeFishPacket(newFish));
+    }
 }
 
-function spawnBoss(forceSpecificIndex = null) {
+function spawnBoss(forceSpecificIndex = null, fromHostRequest = false) {
+    if (!isMultiplayerHost() && !fromHostRequest) {
+        if (window.BancaMultiplayer && window.BancaMultiplayer.requestSpawnBoss()) {
+            addFloatingText(canvas.width / 2, 120, '📡 ĐÃ GỬI LỆNH TRIỆU HỒI ĐẠI BOSS!', '#38bdf8', 0.95);
+        }
+        return;
+    }
+
     if (countActiveBosses() >= 4) {
         addFloatingText(canvas.width / 2, 120, 'ĐÃ CÓ TỐI ĐA 4 ĐẠI BOSS TRÊN MÀN HÌNH!', '#fbbf24', 1.0);
         return;
     }
 
-    const chosen = forceSpecificIndex !== null
-        ? BOSS_CATALOG[forceSpecificIndex % BOSS_CATALOG.length]
-        : BOSS_CATALOG[Math.floor(Math.random() * BOSS_CATALOG.length)];
+    const chosenIdx = forceSpecificIndex !== null
+        ? (forceSpecificIndex % BOSS_CATALOG.length)
+        : Math.floor(Math.random() * BOSS_CATALOG.length);
+    const chosen = BOSS_CATALOG[chosenIdx];
 
     const fromLeft = Math.random() < 0.5;
     const margin = chosen.size * 2.1;
-    const yPos = 130 + Math.random() * Math.max(120, canvas.height - 340);
+    const yPos = 140 + Math.random() * Math.max(110, canvas.height - 290);
     const difficultyScale = 1 + (oceanLevel - 1) * 0.22;
     const scaledHp = Math.round(chosen.hp * difficultyScale);
     const scaledReward = Math.round(chosen.reward * rewardMultiplier);
     const formattedReward = scaledReward.toLocaleString('vi-VN');
 
-    fishes.push({
+    const newBoss = {
+        fid: nextFishUid++,
+        catIdx: chosenIdx,
         type: chosen.id,
         name: chosen.name,
         tier: 'boss',
@@ -351,36 +492,52 @@ function spawnBoss(forceSpecificIndex = null) {
         stunFrames: 0,
         frozenFrames: 0,
         turnsRemaining: 2,
-        isDead: false
-    });
+        isDead: false,
+        lastHitBy: null,
+        lastHitNick: ''
+    };
+    fishes.push(newBoss);
 
     sound.playBossSpawn();
     bossWarningBanner = {
         alpha: 1.0,
         text: `⚠️ ĐẠI BOSS XUẤT HIỆN: ${chosen.name} ⚠️`,
-        subtext: `GIÁP CỨNG • THƯỞNG NỔ HŨ: +${formattedReward} XU (SĂN CÁ BOM HẸN GIỜ ĐỂ NỔ SÁT THƯƠNG CỰC ĐẠI!)`,
+        subtext: `GIÁP CỨNG • AI KẾT LIỄU BOSS NHẬN TRỌN +${formattedReward} XU!`,
         color: chosen.primary
     };
+
+    if (window.BancaMultiplayer) {
+        window.BancaMultiplayer.broadcastFishSpawn(serializeFishPacket(newBoss));
+    }
 }
 
-function initFishSpawners() {
-    for (let i = 0; i < (window.arcadeIsMobileGame ? 14 : 18); i++) {
+function seedInitialOceanForHost() {
+    if (!isMultiplayerHost()) return;
+    for (let i = 0; i < (window.arcadeIsMobileGame ? 13 : 16); i++) {
         spawnRegularOrLargeFish(true);
     }
     setTimeout(() => {
+        if (!isMultiplayerHost() || countActiveBosses() > 0) return;
         spawnBoss(0);
-        if (fishes.length > 0) fishes[fishes.length - 1].x = canvas.width * 0.25;
+        if (fishes.length > 0) fishes[fishes.length - 1].x = canvas.width * 0.28;
         spawnBoss(3);
         if (fishes.length > 0) fishes[fishes.length - 1].x = canvas.width * 0.72;
     }, 150);
+}
+
+let fishSpawnersStarted = false;
+function initFishSpawners() {
+    seedInitialOceanForHost();
+    if (fishSpawnersStarted) return;
+    fishSpawnersStarted = true;
 
     setInterval(() => {
-        if (!document.hidden && !window.arcadeIsPortraitLocked) {
+        if (!document.hidden && !window.arcadeIsPortraitLocked && isMultiplayerHost()) {
             spawnRegularOrLargeFish(false);
         }
-    }, window.arcadeIsMobileGame ? 900 : 600);
+    }, window.arcadeIsMobileGame ? 920 : 640);
     setInterval(() => {
-        if (!document.hidden && !window.arcadeIsPortraitLocked && countActiveBosses() < 3) {
+        if (!document.hidden && !window.arcadeIsPortraitLocked && isMultiplayerHost() && countActiveBosses() < 3) {
             spawnBoss();
         }
     }, 11000);
@@ -389,7 +546,19 @@ function initFishSpawners() {
 // =========================================================
 // 4. CƠ CHẾ KÍCH HOẠT CỦA 3 LOÀI CÁ ĐẶC BIỆT (ANTI-LAG)
 // =========================================================
-function triggerSpecialFishMechanic(fish) {
+function applyTrackedFishDamage(target, dmg, ownerId, ownerNick) {
+    if (!target || target.isDead) return;
+    if (ownerId) {
+        target.lastHitBy = ownerId;
+        target.lastHitNick = ownerNick || '';
+    }
+    target.hp -= dmg;
+    if (!isMultiplayerHost() && target.hp <= 0) {
+        target.hp = 1;
+    }
+}
+
+function triggerSpecialFishMechanic(fish, ownerId = null, ownerNick = '') {
     if (fish.type === 'drill_crab') {
         // 1. CUA MÁY KHOAN: Phóng mũi khoan siêu tốc nảy tường 4 giây (Đã giảm sát thương xuống 18/tick)
         sound.playLaserBlast();
@@ -409,7 +578,9 @@ function triggerSpecialFishMechanic(fish) {
             angle: aimAngle,
             radius: 22,
             life: 240,
-            trail: []
+            trail: [],
+            ownerId,
+            ownerNick
         });
 
         addFloatingText(fish.x, fish.y - 25, '🦀 PHÓNG MŨI KHOAN CƠ KHÍ!', '#38bdf8', 1.15);
@@ -441,7 +612,7 @@ function triggerSpecialFishMechanic(fish) {
             const dx = target.x - fish.x;
             const dy = target.y - fish.y;
             if (dx * dx + dy * dy <= maxChainDistSq) {
-                target.hp -= 150; // Đã giảm sát thương từ 340 -> 150
+                applyTrackedFishDamage(target, 150, ownerId, ownerNick);
                 target.hitFlash = 8;
                 target.stunFrames = 75;
 
@@ -470,11 +641,13 @@ function triggerSpecialFishMechanic(fish) {
         activeTimeBombs.push({
             x: Math.max(120, Math.min(canvas.width - 120, fish.x)),
             y: Math.max(120, Math.min(canvas.height - 150, fish.y)),
-            radius: 520,       // Tăng phạm vi vùng nổ lên cực rộng (380 -> 520px)
-            framesLeft: 180,   // 3 giây đếm ngược (180 frames ở 60 FPS)
+            radius: 520,
+            framesLeft: 180,
             maxFrames: 180,
-            damage: 1800,      // Tăng sát thương cực đại (650 -> 1800 HP)
-            lastBeepSec: 4
+            damage: 1800,
+            lastBeepSec: 4,
+            ownerId,
+            ownerNick
         });
 
         addFloatingText(fish.x, fish.y - 35, '💣 ĐÃ KÍCH HOẠT BOM HẸN GIỜ (NỔ SAU 3 GIÂY)!', '#ef4444', 1.25);
@@ -591,7 +764,7 @@ function updateAndDrawTimeBombs() {
                 const dx = target.x - b.x;
                 const dy = target.y - b.y;
                 if (dx * dx + dy * dy <= blastRadiusSq) {
-                    target.hp -= b.damage; // 1800 sát thương hủy diệt!
+                    applyTrackedFishDamage(target, b.damage, b.ownerId, b.ownerNick);
                     target.hitFlash = 14;
                     hitCount++;
                 }
@@ -696,7 +869,7 @@ function updateAndDrawActiveDrills() {
                 const dy = d.y - f.y;
                 const hitR = f.size * 0.9 + d.radius;
                 if (dx * dx + dy * dy <= hitR * hitR) {
-                    f.hp -= 18;
+                    applyTrackedFishDamage(f, 18, d.ownerId, d.ownerNick);
                     f.hitFlash = 4;
                 }
             }
@@ -719,7 +892,7 @@ function updateAndDrawActiveDrills() {
                 const dx = d.x - f.x;
                 const dy = d.y - f.y;
                 if (dx * dx + dy * dy <= 170 * 170) {
-                    f.hp -= 90;
+                    applyTrackedFishDamage(f, 90, d.ownerId, d.ownerNick);
                     f.hitFlash = 7;
                 }
             }

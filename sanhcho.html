@@ -121,6 +121,21 @@
             color: #94a3b8;
         }
 
+        .admin-pill {
+            display: none;
+            padding: 1px 6px;
+            border-radius: 999px;
+            background: linear-gradient(90deg, #facc15, #f97316);
+            color: #090d16;
+            font-size: 9.5px;
+            font-weight: 900;
+            letter-spacing: 0.04em;
+        }
+
+        .admin-pill.is-admin {
+            display: inline-block;
+        }
+
         .nickname-btn:hover .nickname-edit-icon {
             color: #fcd34d;
         }
@@ -172,6 +187,31 @@
             display: flex;
             align-items: center;
             gap: 8px;
+        }
+
+        .admin-nav-btn {
+            display: none;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 12px;
+            border-radius: 12px;
+            border: 1.5px solid #fef08a;
+            background: linear-gradient(90deg, #facc15, #f59e0b, #f97316);
+            color: #090d16;
+            font-size: 12px;
+            font-weight: 900;
+            text-decoration: none;
+            cursor: pointer;
+            box-shadow: 0 6px 18px rgba(245, 158, 11, 0.35);
+            transition: transform 0.12s ease;
+        }
+
+        .admin-nav-btn.is-admin {
+            display: inline-flex;
+        }
+
+        .admin-nav-btn:active {
+            transform: scale(0.95);
         }
 
         .sound-pill-btn {
@@ -365,6 +405,7 @@
                 <div class="player-meta">
                     <button id="editNicknameBtn" type="button" class="nickname-btn" title="Đổi nickname">
                         <span id="playerNickname" class="nickname-text">Người Chơi</span>
+                        <span id="adminBadge" class="admin-pill">ADMIN</span>
                         <span class="nickname-edit-icon">✎</span>
                     </button>
                     <div class="coin-row">
@@ -378,10 +419,14 @@
 
             <!-- Top-Right Compact Controls -->
             <div class="lobby-top-actions">
+                <a href="admin.html" id="adminPanelBtn" class="admin-nav-btn">🛡️ ADMIN</a>
                 <button id="arcadeFullscreenBtn" type="button">⛶ Phóng to</button>
                 <button id="soundToggleBtn" type="button" class="lobby-hud-pill sound-pill-btn">
                     <span id="soundIcon">🔊</span>
                     <span id="soundStatusText">BẬT</span>
+                </button>
+                <button id="logoutBtn" type="button" title="Đăng xuất" class="lobby-hud-pill sound-pill-btn">
+                    🚪
                 </button>
             </div>
         </header>
@@ -417,90 +462,52 @@
 
     </div>
 
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
     <script src="mobile.js"></script>
+    <script src="supabase-client.js"></script>
     <script>
         (() => {
             'use strict';
 
-            const WALLET_KEY = 'ARCADE_WALLET_COINS';
-            const PROFILE_KEY = 'ARCADE_PLAYER_PROFILE';
-            const DEFAULT_COINS = 2500;
-            const DEFAULT_NICKNAME = 'Người Chơi';
-            const walletChannel = ('BroadcastChannel' in window) ? new BroadcastChannel('ARCADE_WALLET_SYNC') : null;
-
-            /**
-             * Database-ready player account service.
-             * Currently backed by localStorage + BroadcastChannel; async methods make it
-             * straightforward to swap in REST/Firebase/Supabase persistence later.
-             */
             const PlayerAccountService = {
                 state: {
-                    id: 'guest',
-                    nickname: DEFAULT_NICKNAME,
-                    coins: DEFAULT_COINS,
-                    updatedAt: Date.now()
+                    id: '',
+                    email: '',
+                    nickname: 'Người Chơi',
+                    role: 'user',
+                    coins: 0,
+                    freeze_qty: 0,
+                    laser_qty: 0,
+                    electric_qty: 0
                 },
 
-                async loadProfile() {
-                    let storedProfile = null;
-                    try {
-                        const rawProfile = localStorage.getItem(PROFILE_KEY);
-                        if (rawProfile) storedProfile = JSON.parse(rawProfile);
-                    } catch (_) {}
-
-                    let coins = DEFAULT_COINS;
-                    try {
-                        const rawCoins = localStorage.getItem(WALLET_KEY);
-                        if (rawCoins !== null && !isNaN(parseInt(rawCoins, 10))) {
-                            coins = Math.max(0, parseInt(rawCoins, 10));
-                        } else {
-                            localStorage.setItem(WALLET_KEY, String(DEFAULT_COINS));
-                        }
-                    } catch (_) {}
-
-                    const nickname = (storedProfile && typeof storedProfile.nickname === 'string' && storedProfile.nickname.trim())
-                        ? storedProfile.nickname.trim().slice(0, 18)
-                        : DEFAULT_NICKNAME;
-                    const id = (storedProfile && storedProfile.id)
-                        ? String(storedProfile.id)
-                        : ('player_' + Math.random().toString(36).slice(2, 10));
-
+                applyProfile(profile) {
+                    if (!profile) return this.state;
                     this.state = {
-                        id,
-                        nickname,
-                        coins,
-                        updatedAt: Date.now()
+                        ...this.state,
+                        ...profile,
+                        coins: Math.max(0, Math.round(Number(profile.coins) || 0))
                     };
-                    this._persistProfileOnly();
                     return this.state;
                 },
 
-                async updateCoins(nextCoins, broadcast = true) {
-                    const safeCoins = Math.max(0, Math.round(Number(nextCoins) || 0));
-                    this.state.coins = safeCoins;
-                    this.state.updatedAt = Date.now();
-                    try {
-                        localStorage.setItem(WALLET_KEY, String(safeCoins));
-                        this._persistProfileOnly();
-                        if (broadcast && walletChannel) {
-                            walletChannel.postMessage({ type: 'WALLET_UPDATE', coins: safeCoins, source: 'sanhcho' });
-                        }
-                    } catch (_) {}
+                async loadProfile() {
+                    const profile = await window.ArcadeDB.requireAuth('index.html');
+                    if (profile) this.applyProfile(profile);
+                    return this.state;
+                },
+
+                async addCoins(delta, reason = 'free_topup') {
+                    await window.ArcadeDB.queueCoinDelta(delta, reason, true);
+                    const latest = window.ArcadeDB.getProfile();
+                    if (latest) this.applyProfile(latest);
                     return this.state;
                 },
 
                 async updateNickname(nextName) {
-                    const clean = String(nextName || '').trim().slice(0, 18) || DEFAULT_NICKNAME;
-                    this.state.nickname = clean;
-                    this.state.updatedAt = Date.now();
-                    this._persistProfileOnly();
+                    const updated = await window.ArcadeDB.updateNickname(nextName);
+                    if (updated) this.applyProfile(updated);
                     return this.state;
-                },
-
-                _persistProfileOnly() {
-                    try {
-                        localStorage.setItem(PROFILE_KEY, JSON.stringify(this.state));
-                    } catch (_) {}
                 }
             };
 
@@ -541,13 +548,18 @@
 
             const sound = new LobbySound();
             const nicknameEl = document.getElementById('playerNickname');
+            const adminBadgeEl = document.getElementById('adminBadge');
+            const adminPanelBtn = document.getElementById('adminPanelBtn');
             const coinDisplayEl = document.getElementById('coinBalanceDisplay');
             const nicknameModal = document.getElementById('nicknameModal');
             const nicknameInput = document.getElementById('nicknameInput');
 
             function renderPlayerHUD() {
+                const isAdmin = PlayerAccountService.state.role === 'admin';
                 nicknameEl.textContent = PlayerAccountService.state.nickname;
                 coinDisplayEl.textContent = PlayerAccountService.state.coins.toLocaleString('vi-VN');
+                adminBadgeEl.classList.toggle('is-admin', isAdmin);
+                if (adminPanelBtn) adminPanelBtn.classList.toggle('is-admin', isAdmin);
             }
 
             function openNicknameModal() {
@@ -576,16 +588,24 @@
                 e.preventDefault();
                 sound.init();
                 sound.playClick();
-                await PlayerAccountService.updateNickname(nicknameInput.value);
-                renderPlayerHUD();
-                closeNicknameModal();
+                try {
+                    await PlayerAccountService.updateNickname(nicknameInput.value);
+                    renderPlayerHUD();
+                    closeNicknameModal();
+                } catch (err) {
+                    window.alert(window.ArcadeDB.translateAuthError(err));
+                }
             });
 
             document.getElementById('quickTopupBtn').addEventListener('click', async () => {
                 sound.init();
                 sound.playClick();
-                await PlayerAccountService.updateCoins(PlayerAccountService.state.coins + 1000, true);
-                renderPlayerHUD();
+                try {
+                    await PlayerAccountService.addCoins(1000, 'free_topup');
+                    renderPlayerHUD();
+                } catch (err) {
+                    console.warn(err);
+                }
             });
 
             document.getElementById('soundToggleBtn').addEventListener('click', () => {
@@ -594,6 +614,16 @@
                 document.getElementById('soundIcon').textContent = sound.enabled ? '🔊' : '🔇';
                 document.getElementById('soundStatusText').textContent = sound.enabled ? 'BẬT' : 'TẮT';
                 if (sound.enabled) sound.playClick();
+            });
+
+            document.getElementById('logoutBtn').addEventListener('click', async () => {
+                sound.init();
+                sound.playClick();
+                try {
+                    await window.ArcadeDB.signOut();
+                } finally {
+                    window.location.href = 'index.html';
+                }
             });
 
             ['enterBancaBtn', 'enterDodenBtn'].forEach((id) => {
@@ -605,31 +635,18 @@
                 });
             });
 
-            window.addEventListener('storage', (e) => {
-                if (e.key === WALLET_KEY && e.newValue !== null) {
-                    const val = parseInt(e.newValue, 10);
-                    if (!isNaN(val)) {
-                        PlayerAccountService.state.coins = Math.max(0, val);
-                        PlayerAccountService._persistProfileOnly();
-                        renderPlayerHUD();
-                    }
-                } else if (e.key === PROFILE_KEY && e.newValue) {
-                    PlayerAccountService.loadProfile().then(renderPlayerHUD);
-                }
+            window.ArcadeDB.subscribeProfile((profile) => {
+                PlayerAccountService.applyProfile(profile);
+                renderPlayerHUD();
             });
 
-            if (walletChannel) {
-                walletChannel.onmessage = (e) => {
-                    if (e.data && e.data.type === 'WALLET_UPDATE' && typeof e.data.coins === 'number') {
-                        PlayerAccountService.state.coins = Math.max(0, Math.round(e.data.coins));
-                        PlayerAccountService._persistProfileOnly();
+            window.addEventListener('pageshow', () => {
+                window.ArcadeDB.loadProfile().then((p) => {
+                    if (p) {
+                        PlayerAccountService.applyProfile(p);
                         renderPlayerHUD();
                     }
-                };
-            }
-
-            window.addEventListener('pageshow', () => {
-                PlayerAccountService.loadProfile().then(renderPlayerHUD);
+                }).catch(() => {});
             });
 
             PlayerAccountService.loadProfile().then(renderPlayerHUD);

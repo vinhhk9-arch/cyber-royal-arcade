@@ -1,0 +1,916 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#050b1b">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Cyber Arcade Admin">
+    <meta name="mobile-web-app-capable" content="yes">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" type="image/png" href="icons/icon-192.png">
+    <link rel="apple-touch-icon" href="icons/icon-192.png">
+    <title>Quản Trị Admin - Cyber Royal Arcade</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@700;800;900&family=Chakra+Petch:wght@500;600;700;800&display=swap');
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background: #050816;
+            color: #f8fafc;
+            font-family: 'Chakra Petch', system-ui, -apple-system, sans-serif;
+            min-height: 100vh;
+        }
+
+        .led-font {
+            font-family: 'Orbitron', monospace;
+        }
+
+        .admin-stage {
+            min-height: 100vh;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            padding: 14px 18px;
+            background:
+                radial-gradient(circle at 15% 20%, rgba(250, 204, 21, 0.14), transparent 45%),
+                radial-gradient(circle at 85% 80%, rgba(14, 165, 233, 0.16), transparent 45%),
+                linear-gradient(160deg, #040714 0%, #0a1026 55%, #040610 100%);
+        }
+
+        .admin-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            background: rgba(10, 17, 38, 0.94);
+            border: 1.5px solid rgba(250, 204, 21, 0.45);
+            border-radius: 16px;
+            padding: 10px 14px;
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+        }
+
+        .admin-brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .admin-badge-icon {
+            width: 38px;
+            height: 38px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #fde047, #f59e0b, #ea580c);
+            color: #090d16;
+            font-size: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .admin-title {
+            margin: 0;
+            font-size: 16px;
+            font-weight: 900;
+            color: #fde047;
+            letter-spacing: 0.04em;
+        }
+
+        .admin-sub {
+            font-size: 11.5px;
+            color: #94a3b8;
+            font-weight: 600;
+        }
+
+        .header-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .btn {
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            border-radius: 11px;
+            padding: 8px 12px;
+            background: rgba(15, 23, 42, 0.92);
+            color: #e2e8f0;
+            font-family: inherit;
+            font-size: 12px;
+            font-weight: 800;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: transform 0.12s ease, opacity 0.15s ease;
+        }
+
+        .btn:active {
+            transform: scale(0.96);
+        }
+
+        .btn-gold {
+            background: linear-gradient(90deg, #facc15, #f59e0b, #f97316);
+            border-color: #fef08a;
+            color: #090d16;
+        }
+
+        .btn-cyan {
+            border-color: rgba(34, 211, 238, 0.55);
+            color: #67e8f9;
+        }
+
+        .btn-emerald {
+            background: linear-gradient(90deg, #059669, #0d9488);
+            border-color: #6ee7b7;
+            color: #ffffff;
+        }
+
+        .btn-rose {
+            background: rgba(159, 18, 57, 0.45);
+            border-color: rgba(244, 63, 94, 0.6);
+            color: #fda4af;
+        }
+
+        .stats-bar {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 10px;
+        }
+
+        .stat-card {
+            background: rgba(10, 17, 38, 0.9);
+            border: 1px solid rgba(56, 189, 248, 0.28);
+            border-radius: 14px;
+            padding: 10px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .stat-label {
+            font-size: 11px;
+            font-weight: 800;
+            color: #94a3b8;
+            text-transform: uppercase;
+        }
+
+        .stat-val {
+            font-size: 20px;
+            font-weight: 900;
+            color: #fde047;
+        }
+
+        .toolbar-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .search-input {
+            flex: 1;
+            max-width: 380px;
+            background: #020617;
+            border: 1.5px solid rgba(56, 189, 248, 0.4);
+            border-radius: 11px;
+            padding: 8px 12px;
+            color: #ffffff;
+            font-family: inherit;
+            font-size: 13px;
+            font-weight: 600;
+            outline: none;
+            user-select: text;
+            -webkit-user-select: text;
+        }
+
+        .search-input:focus {
+            border-color: #facc15;
+        }
+
+        .table-shell {
+            flex: 1;
+            min-height: 0;
+            background: rgba(8, 13, 30, 0.92);
+            border: 1.5px solid rgba(148, 163, 184, 0.22);
+            border-radius: 16px;
+            overflow: auto;
+            -webkit-overflow-scrolling: touch;
+            touch-action: pan-y;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+
+        thead th {
+            position: sticky;
+            top: 0;
+            z-index: 5;
+            background: #0f172a;
+            color: #94a3b8;
+            font-size: 11px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            text-align: left;
+            padding: 10px 12px;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+        }
+
+        tbody td {
+            padding: 9px 12px;
+            border-bottom: 1px solid rgba(30, 41, 59, 0.8);
+            vertical-align: middle;
+        }
+
+        tbody tr:hover {
+            background: rgba(30, 41, 59, 0.45);
+        }
+
+        .nick-cell {
+            font-weight: 800;
+            color: #a5f3fc;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .email-cell {
+            font-size: 11.5px;
+            color: #94a3b8;
+            user-select: text;
+            -webkit-user-select: text;
+        }
+
+        .role-chip {
+            padding: 2px 7px;
+            border-radius: 999px;
+            font-size: 10px;
+            font-weight: 900;
+            text-transform: uppercase;
+        }
+
+        .role-admin {
+            background: linear-gradient(90deg, #facc15, #f97316);
+            color: #090d16;
+        }
+
+        .role-user {
+            background: rgba(51, 65, 85, 0.8);
+            color: #cbd5e1;
+        }
+
+        .coin-num {
+            color: #fde047;
+            font-weight: 900;
+            font-size: 14px;
+        }
+
+        .qty-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 3px 8px;
+            border-radius: 8px;
+            font-weight: 800;
+            font-size: 12px;
+            background: rgba(15, 23, 42, 0.9);
+            border: 1px solid rgba(148, 163, 184, 0.25);
+        }
+
+        .qty-freeze { color: #38bdf8; border-color: rgba(56, 189, 248, 0.4); }
+        .qty-laser  { color: #f472b6; border-color: rgba(244, 114, 182, 0.4); }
+        .qty-elec   { color: #facc15; border-color: rgba(250, 204, 21, 0.4); }
+
+        .toast-box {
+            position: fixed;
+            bottom: 16px;
+            right: 18px;
+            z-index: 90;
+            padding: 10px 16px;
+            border-radius: 12px;
+            font-size: 13px;
+            font-weight: 800;
+            background: rgba(6, 78, 59, 0.96);
+            border: 1.5px solid #34d399;
+            color: #ecfdf5;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+            display: none;
+        }
+
+        .toast-box.is-error {
+            background: rgba(136, 19, 55, 0.96);
+            border-color: #fb7185;
+            color: #ffe4e6;
+        }
+
+        .toast-box.is-show {
+            display: block;
+        }
+
+        .modal-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 60;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            background: rgba(0, 0, 0, 0.78);
+            padding: 14px;
+        }
+
+        .modal-backdrop.is-open {
+            display: flex;
+        }
+
+        .modal-card {
+            width: 100%;
+            max-width: 560px;
+            max-height: 94%;
+            overflow-y: auto;
+            background: #0b132b;
+            border: 2px solid rgba(250, 204, 21, 0.65);
+            border-radius: 20px;
+            padding: 18px 20px;
+            box-shadow: 0 24px 70px rgba(0, 0, 0, 0.75);
+        }
+
+        .modal-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 12px;
+        }
+
+        .modal-title {
+            margin: 0;
+            font-size: 16px;
+            font-weight: 900;
+            color: #fde047;
+        }
+
+        .edit-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .edit-box {
+            background: rgba(2, 6, 23, 0.85);
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            border-radius: 13px;
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+        }
+
+        .edit-box label {
+            font-size: 11.5px;
+            font-weight: 800;
+            color: #cbd5e1;
+        }
+
+        .num-input {
+            width: 100%;
+            background: #0f172a;
+            border: 1.5px solid rgba(56, 189, 248, 0.45);
+            border-radius: 10px;
+            padding: 8px 10px;
+            color: #fde047;
+            font-family: 'Orbitron', monospace;
+            font-size: 15px;
+            font-weight: 800;
+            outline: none;
+            user-select: text;
+            -webkit-user-select: text;
+        }
+
+        .num-input:focus {
+            border-color: #facc15;
+        }
+
+        .quick-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 5px;
+        }
+
+        .chip-btn {
+            border: 1px solid rgba(56, 189, 248, 0.35);
+            background: rgba(15, 23, 42, 0.95);
+            color: #67e8f9;
+            border-radius: 8px;
+            padding: 4px 7px;
+            font-family: inherit;
+            font-size: 11px;
+            font-weight: 800;
+            cursor: pointer;
+        }
+
+        .chip-btn.is-neg {
+            border-color: rgba(244, 63, 94, 0.45);
+            color: #fda4af;
+        }
+
+        .chip-btn:active {
+            transform: scale(0.94);
+        }
+
+        .modal-footer {
+            margin-top: 14px;
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
+        }
+
+        .gate-screen {
+            position: fixed;
+            inset: 0;
+            z-index: 80;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #050816;
+            color: #cbd5e1;
+            font-size: 15px;
+            font-weight: 800;
+            text-align: center;
+            padding: 20px;
+        }
+
+        .is-hidden {
+            display: none !important;
+        }
+    </style>
+    <link rel="stylesheet" href="mobile.css">
+</head>
+<body>
+    <div id="gameStage" data-pc-width="1020" data-pc-height="540" class="arcade-ui-stage admin-stage">
+        <div id="adminGateScreen" class="gate-screen">⏳ Đang xác thực quyền Quản trị Admin...</div>
+
+        <!-- HEADER -->
+        <header class="admin-header">
+            <div class="admin-brand">
+                <div class="admin-badge-icon">🛡️</div>
+                <div>
+                    <h1 class="admin-title led-font">BẢNG QUẢN TRỊ ADMIN</h1>
+                    <div id="adminIdentityText" class="admin-sub">Đang tải thông tin quản trị viên...</div>
+                </div>
+            </div>
+
+            <div class="header-actions">
+                <a href="sanhcho.html" class="btn btn-cyan">🏠 SẢNH CHỜ</a>
+                <button id="openBulkModalBtn" type="button" class="btn btn-emerald">🎁 Tặng toàn server</button>
+                <button id="refreshBtn" type="button" class="btn">🔄 Làm mới</button>
+                <button id="arcadeFullscreenBtn" type="button">⛶ Phóng to</button>
+                <button id="logoutBtn" type="button" class="btn btn-rose">🚪 Thoát</button>
+            </div>
+        </header>
+
+        <!-- STATS -->
+        <section class="stats-bar">
+            <div class="stat-card">
+                <span class="stat-label">👥 Tổng người chơi</span>
+                <span id="statTotalUsers" class="stat-val led-font">0</span>
+            </div>
+            <div class="stat-card">
+                <span class="stat-label">💰 Tổng Xu hệ thống</span>
+                <span id="statTotalCoins" class="stat-val led-font">0</span>
+            </div>
+            <div class="stat-card">
+                <span class="stat-label">❄️ / 🔴 / ⚡ Kho kỹ năng</span>
+                <span id="statTotalSkills" class="stat-val led-font" style="font-size:16px;color:#67e8f9;">0 / 0 / 0</span>
+            </div>
+            <div class="stat-card">
+                <span class="stat-label">📡 Trạng thái Realtime</span>
+                <span id="statRealtime" class="stat-val" style="font-size:14px;color:#4ade80;">● ĐANG BẬT</span>
+            </div>
+        </section>
+
+        <!-- SEARCH BAR -->
+        <div class="toolbar-row">
+            <input id="searchInput" class="search-input" type="text" placeholder="🔍 Tìm người chơi theo Nickname hoặc Email...">
+            <span id="resultCountText" style="font-size:12px;color:#94a3b8;font-weight:700;">0 tài khoản</span>
+        </div>
+
+        <!-- PLAYERS TABLE -->
+        <div class="table-shell">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Người chơi</th>
+                        <th>Quyền</th>
+                        <th>Số dư Xu</th>
+                        <th>❄️ Đóng Băng</th>
+                        <th>🔴 Laze</th>
+                        <th>⚡ Đạn Điện</th>
+                        <th style="text-align:right;">Thao tác</th>
+                    </tr>
+                </thead>
+                <tbody id="playersTableBody">
+                    <tr>
+                        <td colspan="7" style="text-align:center;color:#94a3b8;padding:24px;">Đang tải danh sách người chơi...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- EDIT PLAYER MODAL -->
+        <div id="editModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Cộng Xu và Vật phẩm">
+            <div class="modal-card">
+                <div class="modal-head">
+                    <div>
+                        <h2 id="editModalTitle" class="modal-title">Cộng Xu &amp; Vật phẩm</h2>
+                        <div id="editModalSub" class="admin-sub"></div>
+                    </div>
+                    <button id="closeEditModalBtn" type="button" class="btn">✕</button>
+                </div>
+
+                <form id="editPlayerForm">
+                    <div class="edit-grid">
+                        <div class="edit-box">
+                            <label for="editCoinsInput">💰 Số Xu hiện có</label>
+                            <input id="editCoinsInput" class="num-input" type="number" min="0" step="1" required>
+                            <div class="quick-chips">
+                                <button type="button" class="chip-btn" data-target="editCoinsInput" data-delta="10000">+10K</button>
+                                <button type="button" class="chip-btn" data-target="editCoinsInput" data-delta="50000">+50K</button>
+                                <button type="button" class="chip-btn" data-target="editCoinsInput" data-delta="100000">+100K</button>
+                                <button type="button" class="chip-btn" data-target="editCoinsInput" data-delta="1000000">+1M</button>
+                                <button type="button" class="chip-btn is-neg" data-target="editCoinsInput" data-delta="-10000">-10K</button>
+                            </div>
+                        </div>
+
+                        <div class="edit-box">
+                            <label for="editFreezeInput">❄️ Lượt Đóng Băng (freeze_qty)</label>
+                            <input id="editFreezeInput" class="num-input" type="number" min="0" step="1" required>
+                            <div class="quick-chips">
+                                <button type="button" class="chip-btn" data-target="editFreezeInput" data-delta="1">+1</button>
+                                <button type="button" class="chip-btn" data-target="editFreezeInput" data-delta="5">+5</button>
+                                <button type="button" class="chip-btn" data-target="editFreezeInput" data-delta="10">+10</button>
+                                <button type="button" class="chip-btn is-neg" data-target="editFreezeInput" data-delta="-1">-1</button>
+                            </div>
+                        </div>
+
+                        <div class="edit-box">
+                            <label for="editLaserInput">🔴 Lượt Laze (laser_qty)</label>
+                            <input id="editLaserInput" class="num-input" type="number" min="0" step="1" required>
+                            <div class="quick-chips">
+                                <button type="button" class="chip-btn" data-target="editLaserInput" data-delta="1">+1</button>
+                                <button type="button" class="chip-btn" data-target="editLaserInput" data-delta="5">+5</button>
+                                <button type="button" class="chip-btn" data-target="editLaserInput" data-delta="10">+10</button>
+                                <button type="button" class="chip-btn is-neg" data-target="editLaserInput" data-delta="-1">-1</button>
+                            </div>
+                        </div>
+
+                        <div class="edit-box">
+                            <label for="editElectricInput">⚡ Lượt Đạn Điện (electric_qty)</label>
+                            <input id="editElectricInput" class="num-input" type="number" min="0" step="1" required>
+                            <div class="quick-chips">
+                                <button type="button" class="chip-btn" data-target="editElectricInput" data-delta="1">+1</button>
+                                <button type="button" class="chip-btn" data-target="editElectricInput" data-delta="5">+5</button>
+                                <button type="button" class="chip-btn" data-target="editElectricInput" data-delta="10">+10</button>
+                                <button type="button" class="chip-btn is-neg" data-target="editElectricInput" data-delta="-1">-1</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button id="cancelEditBtn" type="button" class="btn">Hủy</button>
+                        <button id="saveEditBtn" type="submit" class="btn btn-gold">💾 LƯU &amp; GỬI REALTIME</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- BULK GIFT MODAL -->
+        <div id="bulkModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Tặng quà toàn server">
+            <div class="modal-card">
+                <div class="modal-head">
+                    <div>
+                        <h2 class="modal-title">🎁 Tặng Xu &amp; Vật phẩm toàn Server</h2>
+                        <div class="admin-sub">Cộng thêm vào tài khoản của tất cả người chơi đang có trong danh sách.</div>
+                    </div>
+                    <button id="closeBulkModalBtn" type="button" class="btn">✕</button>
+                </div>
+
+                <form id="bulkGiftForm">
+                    <div class="edit-grid">
+                        <div class="edit-box">
+                            <label for="bulkCoinsInput">💰 Cộng thêm Xu</label>
+                            <input id="bulkCoinsInput" class="num-input" type="number" min="0" value="0" required>
+                        </div>
+                        <div class="edit-box">
+                            <label for="bulkFreezeInput">❄️ Cộng thêm Đóng Băng</label>
+                            <input id="bulkFreezeInput" class="num-input" type="number" min="0" value="0" required>
+                        </div>
+                        <div class="edit-box">
+                            <label for="bulkLaserInput">🔴 Cộng thêm Laze</label>
+                            <input id="bulkLaserInput" class="num-input" type="number" min="0" value="0" required>
+                        </div>
+                        <div class="edit-box">
+                            <label for="bulkElectricInput">⚡ Cộng thêm Đạn Điện</label>
+                            <input id="bulkElectricInput" class="num-input" type="number" min="0" value="0" required>
+                        </div>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button id="cancelBulkBtn" type="button" class="btn">Hủy</button>
+                        <button id="submitBulkBtn" type="submit" class="btn btn-emerald">🚀 PHÁT QUÀ TOÀN SERVER</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <div id="toastBox" class="toast-box" role="status"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+    <script src="mobile.js"></script>
+    <script src="supabase-client.js"></script>
+    <script>
+        (() => {
+            'use strict';
+
+            let players = [];
+            let editingPlayerId = null;
+            let adminChannel = null;
+            let toastTimer = null;
+
+            const gateScreen = document.getElementById('adminGateScreen');
+            const tableBody = document.getElementById('playersTableBody');
+            const searchInput = document.getElementById('searchInput');
+            const editModal = document.getElementById('editModal');
+            const bulkModal = document.getElementById('bulkModal');
+            const toastBox = document.getElementById('toastBox');
+
+            function showToast(msg, isError = false) {
+                toastBox.textContent = msg;
+                toastBox.className = 'toast-box is-show' + (isError ? ' is-error' : '');
+                if (toastTimer) clearTimeout(toastTimer);
+                toastTimer = setTimeout(() => {
+                    toastBox.classList.remove('is-show');
+                }, 3200);
+            }
+
+            function escapeHtml(str) {
+                return String(str || '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;');
+            }
+
+            function renderStats() {
+                let totalCoins = 0;
+                let totalFreeze = 0;
+                let totalLaser = 0;
+                let totalElec = 0;
+                for (const p of players) {
+                    totalCoins += Number(p.coins) || 0;
+                    totalFreeze += Number(p.freeze_qty) || 0;
+                    totalLaser += Number(p.laser_qty) || 0;
+                    totalElec += Number(p.electric_qty) || 0;
+                }
+                document.getElementById('statTotalUsers').textContent = players.length.toLocaleString('vi-VN');
+                document.getElementById('statTotalCoins').textContent = totalCoins.toLocaleString('vi-VN');
+                document.getElementById('statTotalSkills').textContent = `${totalFreeze} / ${totalLaser} / ${totalElec}`;
+            }
+
+            function renderTable() {
+                const q = searchInput.value.trim().toLowerCase();
+                const filtered = players.filter((p) => {
+                    if (!q) return true;
+                    return String(p.nickname || '').toLowerCase().includes(q) ||
+                        String(p.email || '').toLowerCase().includes(q);
+                });
+
+                document.getElementById('resultCountText').textContent = `${filtered.length} / ${players.length} tài khoản`;
+
+                if (filtered.length === 0) {
+                    tableBody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#94a3b8;padding:24px;">Không tìm thấy người chơi nào.</td></tr>';
+                    return;
+                }
+
+                tableBody.innerHTML = filtered.map((p) => {
+                    const isAdm = p.role === 'admin';
+                    return `
+                        <tr>
+                            <td>
+                                <div class="nick-cell">${escapeHtml(p.nickname)}</div>
+                                <div class="email-cell">${escapeHtml(p.email || p.id)}</div>
+                            </td>
+                            <td>
+                                <span class="role-chip ${isAdm ? 'role-admin' : 'role-user'}">${isAdm ? 'ADMIN' : 'USER'}</span>
+                            </td>
+                            <td>
+                                <span class="coin-num led-font">${(Number(p.coins) || 0).toLocaleString('vi-VN')}</span>
+                            </td>
+                            <td><span class="qty-pill qty-freeze">❄️ ${Number(p.freeze_qty) || 0}</span></td>
+                            <td><span class="qty-pill qty-laser">🔴 ${Number(p.laser_qty) || 0}</span></td>
+                            <td><span class="qty-pill qty-elec">⚡ ${Number(p.electric_qty) || 0}</span></td>
+                            <td style="text-align:right;">
+                                <button type="button" class="btn btn-gold" data-edit-id="${escapeHtml(p.id)}">⚡ Cộng / Sửa</button>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+
+            async function fetchPlayers() {
+                const sb = window.ArcadeDB.getClient();
+                const { data, error } = await sb
+                    .from('players')
+                    .select('id, email, nickname, role, coins, freeze_qty, laser_qty, electric_qty, created_at, updated_at')
+                    .order('coins', { ascending: false });
+
+                if (error) {
+                    showToast('Lỗi tải danh sách: ' + error.message, true);
+                    return;
+                }
+                players = (data || []).map((p) => ({
+                    ...p,
+                    coins: Number(p.coins) || 0,
+                    freeze_qty: Number(p.freeze_qty) || 0,
+                    laser_qty: Number(p.laser_qty) || 0,
+                    electric_qty: Number(p.electric_qty) || 0
+                }));
+                renderStats();
+                renderTable();
+            }
+
+            function openEditModal(playerId) {
+                const target = players.find((p) => p.id === playerId);
+                if (!target) return;
+                editingPlayerId = target.id;
+                document.getElementById('editModalTitle').textContent = `Cộng / Sửa: ${target.nickname}`;
+                document.getElementById('editModalSub').textContent = `${target.email || target.id} • Quyền: ${target.role.toUpperCase()}`;
+                document.getElementById('editCoinsInput').value = target.coins;
+                document.getElementById('editFreezeInput').value = target.freeze_qty;
+                document.getElementById('editLaserInput').value = target.laser_qty;
+                document.getElementById('editElectricInput').value = target.electric_qty;
+                editModal.classList.add('is-open');
+            }
+
+            function closeEditModal() {
+                editingPlayerId = null;
+                editModal.classList.remove('is-open');
+            }
+
+            tableBody.addEventListener('click', (e) => {
+                const btn = e.target.closest('[data-edit-id]');
+                if (!btn) return;
+                openEditModal(btn.getAttribute('data-edit-id'));
+            });
+
+            document.querySelectorAll('.chip-btn').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const input = document.getElementById(btn.getAttribute('data-target'));
+                    const delta = parseInt(btn.getAttribute('data-delta'), 10) || 0;
+                    const current = Math.max(0, parseInt(input.value, 10) || 0);
+                    input.value = Math.max(0, current + delta);
+                });
+            });
+
+            document.getElementById('closeEditModalBtn').addEventListener('click', closeEditModal);
+            document.getElementById('cancelEditBtn').addEventListener('click', closeEditModal);
+            editModal.addEventListener('click', (e) => {
+                if (e.target === editModal) closeEditModal();
+            });
+
+            document.getElementById('editPlayerForm').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                if (!editingPlayerId) return;
+                const saveBtn = document.getElementById('saveEditBtn');
+                saveBtn.disabled = true;
+                saveBtn.textContent = '⏳ Đang lưu...';
+                try {
+                    const coins = Math.max(0, Math.round(Number(document.getElementById('editCoinsInput').value) || 0));
+                    const freeze_qty = Math.max(0, Math.round(Number(document.getElementById('editFreezeInput').value) || 0));
+                    const laser_qty = Math.max(0, Math.round(Number(document.getElementById('editLaserInput').value) || 0));
+                    const electric_qty = Math.max(0, Math.round(Number(document.getElementById('editElectricInput').value) || 0));
+
+                    const sb = window.ArcadeDB.getClient();
+                    const { error } = await sb
+                        .from('players')
+                        .update({ coins, freeze_qty, laser_qty, electric_qty })
+                        .eq('id', editingPlayerId);
+
+                    if (error) throw error;
+                    showToast('✅ Đã cập nhật Xu & Vật phẩm thành công!');
+                    closeEditModal();
+                    await fetchPlayers();
+                } catch (err) {
+                    showToast('Lỗi cập nhật: ' + (err.message || err), true);
+                } finally {
+                    saveBtn.disabled = false;
+                    saveBtn.textContent = '💾 LƯU & GỬI REALTIME';
+                }
+            });
+
+            // Bulk gift modal
+            const closeBulk = () => bulkModal.classList.remove('is-open');
+            document.getElementById('openBulkModalBtn').addEventListener('click', () => {
+                document.getElementById('bulkCoinsInput').value = 0;
+                document.getElementById('bulkFreezeInput').value = 0;
+                document.getElementById('bulkLaserInput').value = 0;
+                document.getElementById('bulkElectricInput').value = 0;
+                bulkModal.classList.add('is-open');
+            });
+            document.getElementById('closeBulkModalBtn').addEventListener('click', closeBulk);
+            document.getElementById('cancelBulkBtn').addEventListener('click', closeBulk);
+            bulkModal.addEventListener('click', (e) => {
+                if (e.target === bulkModal) closeBulk();
+            });
+
+            document.getElementById('bulkGiftForm').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const addCoins = Math.max(0, Math.round(Number(document.getElementById('bulkCoinsInput').value) || 0));
+                const addFreeze = Math.max(0, Math.round(Number(document.getElementById('bulkFreezeInput').value) || 0));
+                const addLaser = Math.max(0, Math.round(Number(document.getElementById('bulkLaserInput').value) || 0));
+                const addElec = Math.max(0, Math.round(Number(document.getElementById('bulkElectricInput').value) || 0));
+                if (!addCoins && !addFreeze && !addLaser && !addElec) {
+                    showToast('Vui lòng nhập ít nhất 1 phần quà lớn hơn 0.', true);
+                    return;
+                }
+
+                const btn = document.getElementById('submitBulkBtn');
+                btn.disabled = true;
+                btn.textContent = '⏳ Đang phát quà...';
+                try {
+                    const sb = window.ArcadeDB.getClient();
+                    for (const p of players) {
+                        const { error } = await sb
+                            .from('players')
+                            .update({
+                                coins: (Number(p.coins) || 0) + addCoins,
+                                freeze_qty: (Number(p.freeze_qty) || 0) + addFreeze,
+                                laser_qty: (Number(p.laser_qty) || 0) + addLaser,
+                                electric_qty: (Number(p.electric_qty) || 0) + addElec
+                            })
+                            .eq('id', p.id);
+                        if (error) throw error;
+                    }
+                    showToast(`🎁 Đã phát quà thành công cho ${players.length} tài khoản!`);
+                    closeBulk();
+                    await fetchPlayers();
+                } catch (err) {
+                    showToast('Lỗi phát quà: ' + (err.message || err), true);
+                } finally {
+                    btn.disabled = false;
+                    btn.textContent = '🚀 PHÁT QUÀ TOÀN SERVER';
+                }
+            });
+
+            searchInput.addEventListener('input', renderTable);
+            document.getElementById('refreshBtn').addEventListener('click', async () => {
+                await fetchPlayers();
+                showToast('🔄 Đã làm mới dữ liệu.');
+            });
+            document.getElementById('logoutBtn').addEventListener('click', async () => {
+                await window.ArcadeDB.signOut();
+                window.location.href = 'index.html';
+            });
+
+            async function bootAdmin() {
+                const profile = await window.ArcadeDB.requireAuth('index.html');
+                if (!profile) return;
+
+                if (profile.role !== 'admin') {
+                    gateScreen.textContent = '⛔ Tài khoản của bạn không có quyền Quản trị Admin. Đang quay về Sảnh Chờ...';
+                    setTimeout(() => { window.location.replace('sanhcho.html'); }, 1500);
+                    return;
+                }
+
+                document.getElementById('adminIdentityText').textContent = `Đăng nhập: ${profile.nickname} (${profile.email})`;
+                gateScreen.classList.add('is-hidden');
+
+                await fetchPlayers();
+
+                const sb = window.ArcadeDB.getClient();
+                adminChannel = sb
+                    .channel('admin-players-live')
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'players' }, () => {
+                        fetchPlayers();
+                    })
+                    .subscribe();
+            }
+
+            bootAdmin();
+        })();
+    </script>
+</body>
+</html>

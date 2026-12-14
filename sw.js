@@ -1,6 +1,6 @@
-const CACHE = 'cyber-royal-arcade-v4';
-const ASSETS = ['./','./index.html','./sanhcho.html','./banca.html','./doden.html',
-    './tailwind.css','./mobile.css','./mobile.js','./fishes.js','./game.js',
+const CACHE = 'cyber-royal-arcade-v8';
+const ASSETS = ['./','./index.html','./sanhcho.html','./banca.html','./doden.html','./admin.html',
+    './tailwind.css','./mobile.css','./mobile.js','./supabase-client.js','./multiplayer-banca.js','./fishes.js','./game.js',
     './images/sanh-banca.png','./images/sanh-doden.png',
     './manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png'];
 self.addEventListener('install', e => {

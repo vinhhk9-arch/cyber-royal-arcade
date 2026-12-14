@@ -276,7 +276,9 @@
     </div>
 
     </div>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
     <script src="mobile.js"></script>
+    <script src="supabase-client.js"></script>
     <script>
         const WALLET_KEY = 'ARCADE_WALLET_COINS';
         const DEFAULT_WALLET_COINS = 2500;
@@ -323,14 +325,19 @@
             }
         }
 
-        function saveWallet(newAmount, broadcast = true) {
-            walletCoins = Math.max(0, Math.round(newAmount));
+        function saveWallet(newAmount, broadcast = true, reason = 'game') {
+            const nextVal = Math.max(0, Math.round(newAmount));
+            const delta = nextVal - walletCoins;
+            walletCoins = nextVal;
             try {
                 localStorage.setItem(WALLET_KEY, String(walletCoins));
                 if (broadcast && walletChannel) {
                     walletChannel.postMessage({ type: 'WALLET_UPDATE', coins: walletCoins, source: 'doden' });
                 }
             } catch (e) {}
+            if (window.ArcadeDB && delta !== 0) {
+                window.ArcadeDB.queueCoinDelta(delta, reason, true);
+            }
             updateWalletAndBetUI();
         }
 
@@ -980,7 +987,7 @@
         document.getElementById('freeRechargeBtn').addEventListener('click', () => {
             sound.init();
             sound.playCoinCollect();
-            saveWallet(walletCoins + 1000, true);
+            saveWallet(walletCoins + 1000, true, 'free_topup');
             currentBet = Math.max(currentBet, Math.min(walletCoins, 500));
             updateWalletAndBetUI();
             walletCardEl.classList.add('scale-105');
@@ -990,20 +997,20 @@
         document.getElementById('bailoutBtn').addEventListener('click', () => {
             sound.init();
             sound.playCoinCollect();
-            saveWallet(walletCoins + 2000, true);
+            saveWallet(walletCoins + 2000, true, 'free_topup');
             currentBet = walletCoins;
             updateWalletAndBetUI();
             walletCardEl.classList.add('scale-105');
             setTimeout(() => walletCardEl.classList.remove('scale-105'), 150);
         });
 
-        document.getElementById('backLobbyBtn').addEventListener('click', () => {
-            saveWallet(walletCoins, true);
+        document.getElementById('backLobbyBtn').addEventListener('click', async () => {
+            if (window.ArcadeDB) await window.ArcadeDB.flushCoinDelta();
             window.location.href = 'sanhcho.html';
         });
 
-        document.getElementById('goBanCaBtn').addEventListener('click', () => {
-            saveWallet(walletCoins, true);
+        document.getElementById('goBanCaBtn').addEventListener('click', async () => {
+            if (window.ArcadeDB) await window.ArcadeDB.flushCoinDelta();
             window.location.href = 'banca.html';
         });
 
@@ -1013,13 +1020,27 @@
             document.getElementById('soundText').textContent = sound.enabled ? 'BẬT' : 'TẮT';
         });
 
-        window.onload = function () {
+        window.onload = async function () {
             walletCoins = loadWallet();
             currentBet = Math.min(walletCoins, 500);
             updateWalletAndBetUI();
             renderStreakHistory();
             selectGate('RED');
             resizeFxCanvas();
+
+            if (window.ArcadeDB) {
+                const profile = await window.ArcadeDB.requireAuth('index.html');
+                if (!profile) return;
+                walletCoins = Math.max(0, Math.round(Number(profile.coins) || 0));
+                currentBet = Math.min(walletCoins, Math.max(100, currentBet));
+                updateWalletAndBetUI();
+                window.ArcadeDB.subscribeProfile((p, src) => {
+                    if (src === 'realtime' || src === 'load') {
+                        walletCoins = Math.max(0, Math.round(Number(p.coins) || 0));
+                        updateWalletAndBetUI();
+                    }
+                });
+            }
         };
     </script>
 </body>
