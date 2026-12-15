@@ -11,7 +11,7 @@
     <link rel="manifest" href="manifest.webmanifest">
     <link rel="icon" type="image/png" href="icons/icon-192.png">
     <link rel="apple-touch-icon" href="icons/icon-192.png">
-    <title>Bắn Cá Siêu Thị 2D - Bàn 4 Người Online</title>
+    <title>Bắn Cá Siêu Thị 2D - Bàn 4 Người Đồng Bộ</title>
     <link rel="stylesheet" href="tailwind.css">
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800;900&family=Chakra+Petch:wght@500;600;700;800&display=swap');
@@ -44,14 +44,84 @@
             font-family: 'Orbitron', monospace;
         }
 
+        /* Thanh HUD trên cùng: tách 3 cụm gọn, chừa khoảng trống hoàn toàn cho Ghế 3 & Ghế 4 ở cạnh trên */
+        .banca-topbar {
+            position: absolute;
+            top: 7px;
+            left: 10px;
+            right: 10px;
+            z-index: 20;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            pointer-events: none;
+            height: 36px;
+        }
+
+        .topbar-cluster {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            pointer-events: auto;
+        }
+
+        .topbar-center-wrap {
+            position: absolute;
+            left: 50%;
+            top: 0;
+            transform: translateX(-50%);
+            pointer-events: none;
+        }
+
+        .hud-nav-btn {
+            min-height: 34px;
+            padding: 6px 11px;
+            border-radius: 11px;
+            border: 1.5px solid rgba(56, 189, 248, 0.65);
+            background: rgba(9, 17, 34, 0.94);
+            color: #67e8f9;
+            font-family: inherit;
+            font-size: 12px;
+            font-weight: 800;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            white-space: nowrap;
+            cursor: pointer;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+            touch-action: manipulation;
+            transition: transform 0.1s ease, background-color 0.15s ease;
+        }
+
+        .hud-nav-btn:hover {
+            background: rgba(15, 29, 56, 0.98);
+        }
+
+        .hud-nav-btn:active {
+            transform: scale(0.95);
+        }
+
+        .hud-boss-btn {
+            border-color: #fcd34d;
+            background: linear-gradient(90deg, #e11d48, #d97706);
+            color: #ffffff;
+        }
+
+        .hud-sound-btn {
+            border-color: rgba(250, 204, 21, 0.55);
+            color: #fde047;
+        }
+
         .room-top-btn {
-            background: linear-gradient(90deg, #0284c7, #0f172a);
+            min-height: 34px;
+            background: linear-gradient(90deg, #0369a1, #0f172a);
             border: 1.5px solid #38bdf8;
             color: #e0f2fe;
+            font-family: inherit;
             font-size: 12px;
             font-weight: 800;
             padding: 6px 11px;
-            border-radius: 12px;
+            border-radius: 11px;
             box-shadow: 0 4px 14px rgba(2, 132, 199, 0.35);
             cursor: pointer;
             display: inline-flex;
@@ -59,6 +129,7 @@
             gap: 6px;
             white-space: nowrap;
             touch-action: manipulation;
+            transition: transform 0.1s ease;
         }
 
         .room-top-btn:active {
@@ -71,6 +142,87 @@
             border-radius: 999px;
             background: #4ade80;
             box-shadow: 0 0 8px #4ade80;
+            flex-shrink: 0;
+        }
+
+        .ocean-stage-pill {
+            width: 262px;
+            height: 35px;
+            background: rgba(5, 11, 27, 0.92);
+            border: 1.5px solid rgba(56, 189, 248, 0.48);
+            border-radius: 12px;
+            padding: 3px 9px;
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+        }
+
+        .stage-lv-badge {
+            background: linear-gradient(135deg, #fbbf24, #ea580c);
+            color: #090d16;
+            font-size: 10.5px;
+            font-weight: 900;
+            padding: 3px 7px;
+            border-radius: 7px;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        .stage-info-col {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .stage-info-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 4px;
+            line-height: 1;
+        }
+
+        .stage-name-label {
+            font-size: 10.5px;
+            font-weight: 800;
+            color: #fcd34d;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .stage-bonus-label {
+            font-size: 10px;
+            font-weight: 800;
+            color: #34d399;
+            white-space: nowrap;
+        }
+
+        .stage-exp-track {
+            width: 100%;
+            height: 6px;
+            background: #0f172a;
+            border: 1px solid rgba(148, 163, 184, 0.28);
+            border-radius: 999px;
+            overflow: hidden;
+        }
+
+        .stage-exp-fill {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #22d3ee, #facc15, #f43f5e);
+            transition: width 0.2s ease;
+        }
+
+        .stage-exp-num {
+            font-size: 9.5px;
+            font-weight: 800;
+            color: #bae6fd;
+            white-space: nowrap;
+            flex-shrink: 0;
         }
 
         #roomModal, #roomModal * {
@@ -84,7 +236,7 @@
             display: none;
             align-items: center;
             justify-content: center;
-            background: rgba(2, 6, 23, 0.84);
+            background: rgba(2, 6, 23, 0.86);
             padding: 14px;
         }
 
@@ -239,98 +391,92 @@
             cursor: pointer;
         }
     </style>
-    <link rel="stylesheet" href="mobile.css">
+    <link rel="stylesheet" href="mobile.css?v=10">
 </head>
 <body class="relative w-full h-screen overflow-hidden">
-    <div id="gameStage" data-pc-width="1040" data-pc-height="540" class="arcade-canvas-stage relative w-full h-full overflow-hidden">
+    <div id="gameStage" data-pc-width="1200" data-pc-height="600" class="arcade-canvas-stage relative w-full h-full overflow-hidden">
 
-    <!-- Thanh điều hướng, Phòng 4 Người, Cấp độ Đại dương & FPS (1 hàng gọn, không che pháo trên) -->
-    <div class="game-topbar absolute top-2 left-3 right-3 flex justify-between items-center gap-2 pointer-events-none z-10" style="flex-wrap:nowrap;">
-        <!-- Trái: Điều hướng Sảnh Chờ / Đỏ Đen / Chọn Phòng 4 Người -->
-        <div class="flex items-center gap-1.5 pointer-events-auto">
-            <button id="backLobbyBtn" class="bg-slate-900/90 hover:bg-slate-800 border border-cyan-400/60 text-cyan-300 text-xs font-extrabold px-2.5 py-1.5 rounded-xl shadow-lg transition active:scale-95 flex items-center gap-1">
-                🏠 SẢNH
-            </button>
-            <button id="goDoDenBtn" class="bg-gradient-to-r from-rose-700 to-slate-900 hover:from-rose-600 hover:to-slate-800 border border-rose-400/60 text-amber-200 text-xs font-extrabold px-2.5 py-1.5 rounded-xl shadow-lg transition active:scale-95 flex items-center gap-1">
-                🎲 ĐỎ ĐEN
-            </button>
-            <button id="roomPickerBtn" type="button" class="room-top-btn">
-                <span class="room-dot"></span>
-                <span id="roomStatusText">PHÒNG 1 (1/4)</span>
-            </button>
-        </div>
+        <!-- Thanh HUD trên cùng: Gọn 3 cụm, bỏ nút Đỏ Đen & bỏ 60FPS, chừa trống 2 vị trí Ghế 3 & Ghế 4 -->
+        <div class="game-topbar banca-topbar">
+            <!-- Cụm Trái: Về Sảnh Chờ & Đổi Phòng 4 Người -->
+            <div class="topbar-cluster">
+                <button id="backLobbyBtn" type="button" class="hud-nav-btn">
+                    🏠 SẢNH CHỜ
+                </button>
+                <button id="roomPickerBtn" type="button" class="room-top-btn">
+                    <span class="room-dot"></span>
+                    <span id="roomStatusText">PHÒNG 1 (1/4)</span>
+                </button>
+            </div>
 
-        <!-- Giữa: Thanh Cấp Độ & EXP Đại Dương -->
-        <div class="bg-slate-950/90 border border-cyan-400/50 px-3 py-1 rounded-xl flex items-center gap-2.5 shadow-xl min-w-[260px] md:min-w-[350px]">
-            <div class="flex items-center gap-1.5">
-                <span class="bg-gradient-to-br from-amber-400 to-orange-600 text-slate-950 font-black text-xs px-2 py-0.5 rounded-md led-font" id="stageLevelBadge">CẤP 1</span>
-                <div class="flex flex-col">
-                    <div class="flex items-center justify-between gap-2">
-                        <span id="stageNameText" class="text-xs font-extrabold text-amber-300 tracking-wide">VỊNH SAN HÔ</span>
-                        <span id="stageBonusText" class="text-[11px] font-bold text-emerald-400">+0% XU</span>
+            <!-- Cụm Giữa: Thanh Cấp Độ Đại Dương (nằm gọn giữa Ghế 3 và Ghế 4) -->
+            <div class="topbar-center-wrap">
+                <div class="ocean-stage-pill">
+                    <span id="stageLevelBadge" class="stage-lv-badge led-font">CẤP 1</span>
+                    <div class="stage-info-col">
+                        <div class="stage-info-top">
+                            <span id="stageNameText" class="stage-name-label">VỊNH SAN HÔ</span>
+                            <span id="stageBonusText" class="stage-bonus-label">+0%</span>
+                        </div>
+                        <div class="stage-exp-track">
+                            <div id="expBarFill" class="stage-exp-fill"></div>
+                        </div>
                     </div>
-                    <div class="w-32 md:w-44 h-2 bg-slate-800 rounded-full overflow-hidden border border-slate-700 mt-0.5">
-                        <div id="expBarFill" class="h-full bg-gradient-to-r from-cyan-400 via-amber-300 to-rose-500 transition-all duration-150" style="width: 0%"></div>
-                    </div>
+                    <span id="expText" class="stage-exp-num led-font">0/450</span>
                 </div>
             </div>
-            <span id="expText" class="text-[11px] text-cyan-200 font-bold led-font ml-auto">0/450</span>
-        </div>
 
-        <!-- Phải: Nút chức năng & Bộ đếm FPS -->
-        <div class="flex items-center gap-1.5 pointer-events-auto">
-            <div class="bg-slate-950/90 border border-emerald-500/40 px-2 py-1.5 rounded-xl text-xs font-extrabold text-emerald-400 led-font shadow-lg">
-                <span id="fpsCounter">60</span> FPS
+            <!-- Cụm Phải: Triệu hồi Boss, Toàn màn hình & Âm thanh (Đã bỏ bộ đếm 60 FPS) -->
+            <div class="topbar-cluster">
+                <button id="spawnBossTopBtn" type="button" class="hud-nav-btn hud-boss-btn">
+                    🐉 BOSS
+                </button>
+                <button id="arcadeFullscreenBtn" type="button">⛶ Phóng to</button>
+                <button id="soundBtn" type="button" class="hud-nav-btn hud-sound-btn">
+                    🔊 <span id="soundText">BẬT</span>
+                </button>
             </div>
-            <button id="spawnBossTopBtn" class="bg-gradient-to-r from-rose-600 to-amber-600 hover:from-rose-500 hover:to-amber-500 border border-amber-300 text-white text-xs font-extrabold px-2.5 py-1.5 rounded-xl shadow-lg transition active:scale-95">
-                🐉 BOSS
-            </button>
-            <button id="arcadeFullscreenBtn" type="button" class="pointer-events-auto">⛶ Phóng to</button>
-            <button id="soundBtn" class="bg-slate-900/90 hover:bg-slate-800 border border-amber-400/50 text-amber-300 text-xs font-bold px-2.5 py-1.5 rounded-xl shadow-lg transition active:scale-95">
-                🔊 <span id="soundText">BẬT</span>
-            </button>
         </div>
-    </div>
 
-    <!-- Modal Chọn / Tạo Phòng Bắn Cá 4 Người -->
-    <div id="roomModal" class="room-modal-backdrop" role="dialog" aria-modal="true" aria-label="Chọn phòng bắn cá 4 người">
-        <div class="room-modal-card">
-            <div class="room-modal-head">
-                <div>
-                    <h2 class="room-modal-title led-font">🌐 PHÒNG BẮN CÁ 4 NGƯỜI</h2>
-                    <div id="roomModalSubtitle" style="font-size:11.5px;color:#94a3b8;font-weight:600;">Tối đa 4 tay súng cùng săn cá &amp; chia thưởng theo người hạ gục</div>
+        <!-- Modal Chọn / Tạo Phòng Bắn Cá 4 Người -->
+        <div id="roomModal" class="room-modal-backdrop" role="dialog" aria-modal="true" aria-label="Chọn phòng bắn cá 4 người">
+            <div class="room-modal-card">
+                <div class="room-modal-head">
+                    <div>
+                        <h2 class="room-modal-title led-font">🌐 BÀN BẮN CÁ 4 NGƯỜI ĐỒNG BỘ</h2>
+                        <div id="roomModalSubtitle" style="font-size:11.5px;color:#94a3b8;font-weight:600;">Tối đa 4 tay súng cùng bàn • Đồng bộ cá &amp; trụ súng thời gian thực</div>
+                    </div>
+                    <button id="closeRoomModalBtn" type="button" class="room-close-btn">✕</button>
                 </div>
-                <button id="closeRoomModalBtn" type="button" class="room-close-btn">✕</button>
+
+                <div class="room-preset-grid">
+                    <button type="button" class="room-preset-btn" data-room="PHONG-1">PHÒNG 1</button>
+                    <button type="button" class="room-preset-btn" data-room="PHONG-2">PHÒNG 2</button>
+                    <button type="button" class="room-preset-btn" data-room="PHONG-3">PHÒNG 3</button>
+                    <button type="button" class="room-preset-btn" data-room="PHONG-4">PHÒNG 4</button>
+                </div>
+
+                <form id="customRoomForm" class="room-custom-row">
+                    <input id="customRoomInput" class="room-input" type="text" maxlength="14" placeholder="Nhập mã phòng riêng (VD: VIP88)...">
+                    <button type="submit" class="room-join-btn">VÀO PHÒNG</button>
+                </form>
+
+                <div id="roomSeatsGrid" class="seat-list"></div>
+
+                <button id="playSoloRoomBtn" type="button" class="room-solo-btn">🎯 Chuyển sang Chơi Đơn (1 mình / Không ghép phòng)</button>
             </div>
-
-            <div class="room-preset-grid">
-                <button type="button" class="room-preset-btn" data-room="PHONG-1">PHÒNG 1</button>
-                <button type="button" class="room-preset-btn" data-room="PHONG-2">PHÒNG 2</button>
-                <button type="button" class="room-preset-btn" data-room="PHONG-3">PHÒNG 3</button>
-                <button type="button" class="room-preset-btn" data-room="PHONG-4">PHÒNG 4</button>
-            </div>
-
-            <form id="customRoomForm" class="room-custom-row">
-                <input id="customRoomInput" class="room-input" type="text" maxlength="14" placeholder="Nhập mã phòng riêng (VD: VIP88)...">
-                <button type="submit" class="room-join-btn">VÀO PHÒNG</button>
-            </form>
-
-            <div id="roomSeatsGrid" class="seat-list"></div>
-
-            <button id="playSoloRoomBtn" type="button" class="room-solo-btn">🎯 Chuyển sang Chơi Đơn (1 mình / Không ghép phòng)</button>
         </div>
-    </div>
 
-    <!-- Màn hình Canvas chính -->
-    <canvas id="gameCanvas"></canvas>
+        <!-- Màn hình Canvas chính (1200x600 chuẩn đồng bộ mọi thiết bị) -->
+        <canvas id="gameCanvas"></canvas>
 
-    <!-- Nhúng Supabase SDK, Mobile Layout, Multiplayer 4-Player & 2 Module Game -->
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-    <script src="mobile.js"></script>
-    <script src="supabase-client.js"></script>
-    <script src="multiplayer-banca.js"></script>
-    <script src="fishes.js"></script>
-    <script src="game.js"></script>
+        <!-- Nhúng Supabase SDK & Bộ Máy Bắn Cá Đồng Bộ v10 -->
+        <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+        <script src="mobile.js?v=10"></script>
+        <script src="supabase-client.js?v=10"></script>
+        <script src="multiplayer-banca.js?v=10"></script>
+        <script src="fishes.js?v=10"></script>
+        <script src="game.js?v=10"></script>
     </div>
 </body>
 </html>

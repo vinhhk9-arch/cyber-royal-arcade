@@ -19,10 +19,10 @@
     let flushTimer = null;
     let flushInFlight = null;
 
-    function syncRealtimeToken(sb, session) {
+    async function syncRealtimeToken(sb, session) {
         if (sb && sb.realtime && session && session.access_token) {
             try {
-                sb.realtime.setAuth(session.access_token);
+                await sb.realtime.setAuth(session.access_token);
             } catch (_) {}
         }
     }
@@ -98,7 +98,7 @@
         const { data, error } = await sb.auth.getSession();
         if (error) throw error;
         currentUser = data.session ? data.session.user : null;
-        syncRealtimeToken(sb, data.session);
+        await syncRealtimeToken(sb, data.session);
         return { session: data.session, user: currentUser };
     }
 
@@ -171,7 +171,7 @@
                 window.location.replace(redirectUrl);
                 return null;
             }
-            syncRealtimeToken(getClient(), session);
+            await syncRealtimeToken(getClient(), session);
             const profile = await loadProfile();
             startRealtime(user.id);
             return profile;
