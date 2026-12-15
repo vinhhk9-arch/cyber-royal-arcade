@@ -19,6 +19,14 @@
     let flushTimer = null;
     let flushInFlight = null;
 
+    function syncRealtimeToken(sb, session) {
+        if (sb && sb.realtime && session && session.access_token) {
+            try {
+                sb.realtime.setAuth(session.access_token);
+            } catch (_) {}
+        }
+    }
+
     function getClient() {
         if (client) return client;
         if (!window.supabase || typeof window.supabase.createClient !== 'function') {
@@ -29,7 +37,16 @@
                 persistSession: true,
                 autoRefreshToken: true,
                 detectSessionInUrl: true
+            },
+            realtime: {
+                params: {
+                    eventsPerSecond: 20
+                }
             }
+        });
+        client.auth.onAuthStateChange((_event, session) => {
+            currentUser = session ? session.user : null;
+            syncRealtimeToken(client, session);
         });
         return client;
     }
@@ -81,6 +98,7 @@
         const { data, error } = await sb.auth.getSession();
         if (error) throw error;
         currentUser = data.session ? data.session.user : null;
+        syncRealtimeToken(sb, data.session);
         return { session: data.session, user: currentUser };
     }
 
@@ -153,6 +171,7 @@
                 window.location.replace(redirectUrl);
                 return null;
             }
+            syncRealtimeToken(getClient(), session);
             const profile = await loadProfile();
             startRealtime(user.id);
             return profile;
@@ -178,6 +197,7 @@
         if (error) throw error;
         if (data.session && data.user) {
             currentUser = data.user;
+            syncRealtimeToken(sb, data.session);
             await loadProfile();
             startRealtime(data.user.id);
         }
@@ -192,6 +212,7 @@
         });
         if (error) throw error;
         currentUser = data.user;
+        syncRealtimeToken(sb, data.session);
         await loadProfile();
         startRealtime(data.user.id);
         return data;
@@ -237,6 +258,16 @@
         return { ...currentProfile };
     }
 
+    function isTransientNetworkError(err) {
+        const code = String(err?.code || '');
+        // Do NOT infinitely retry permanent Postgres business/permission errors
+        if (code === '22023' || code === '42501' || code === 'P0001' || code === 'P0002') {
+            return false;
+        }
+        const msg = String(err?.message || err || '').toLowerCase();
+        return msg.includes('fetch') || msg.includes('network') || msg.includes('timeout') || !code;
+    }
+
     async function flushCoinDelta() {
         if (flushTimer) {
             clearTimeout(flushTimer);
@@ -245,7 +276,11 @@
         if (flushInFlight) {
             await flushInFlight;
         }
-        if (!pendingDelta || !currentUser) return currentProfile ? currentProfile.coins : null;
+        if (!pendingDelta) return currentProfile ? currentProfile.coins : null;
+        if (!currentUser) {
+            try { await getSession(); } catch (_) {}
+        }
+        if (!currentUser) return null;
 
         const deltaToSend = pendingDelta;
         const reasonToSend = pendingReason;
@@ -267,18 +302,56 @@
                 }
                 return currentProfile ? currentProfile.coins : Number(data);
             } catch (err) {
-                pendingDelta += deltaToSend;
                 console.warn('[ArcadeDB] flushCoinDelta failed:', err);
+                if (isTransientNetworkError(err)) {
+                    pendingDelta += deltaToSend;
+                } else {
+                    // Permanent DB rejection -> resync true DB balance so UI never shows fake coins
+                    loadProfile().catch(() => {});
+                }
                 return null;
             } finally {
                 flushInFlight = null;
                 if (pendingDelta !== 0) {
-                    scheduleFlush(900);
+                    scheduleFlush(1200);
                 }
             }
         })();
 
         return flushInFlight;
+    }
+
+    /**
+     * Strictly commits an immediate coin transaction to Postgres and returns the new verified DB balance.
+     * Throws if offline or rejected by DB (used by Đỏ Đen so bets/All-In are 100% committed before spinning).
+     */
+    async function commitImmediateDelta(delta, reason = 'game') {
+        const d = Math.round(Number(delta) || 0);
+        await flushCoinDelta();
+        if (!currentUser) {
+            await getSession();
+        }
+        if (!currentUser) {
+            throw new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+        }
+        if (d === 0) {
+            return currentProfile ? currentProfile.coins : 0;
+        }
+        const sb = getClient();
+        const { data, error } = await sb.rpc('apply_coin_delta', {
+            p_delta: d,
+            p_reason: reason
+        });
+        if (error) throw error;
+        const verifiedCoins = Math.max(0, Number(data) || 0);
+        if (currentProfile) {
+            currentProfile.coins = verifiedCoins;
+            persistLocalCache(currentProfile);
+            notifyListeners('commit');
+        } else {
+            try { localStorage.setItem(WALLET_KEY, String(verifiedCoins)); } catch (_) {}
+        }
+        return verifiedCoins;
     }
 
     function scheduleFlush(delayMs = 750) {
@@ -354,6 +427,7 @@
         signOut,
         updateNickname,
         queueCoinDelta,
+        commitImmediateDelta,
         flushCoinDelta,
         consumeSkillItem,
         subscribeProfile,

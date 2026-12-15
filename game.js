@@ -655,7 +655,7 @@ function getMySeatIndex() {
 }
 
 function getMyUserId() {
-    return window.BancaMultiplayer ? window.BancaMultiplayer.getMyUserId() : 'local';
+    return window.BancaMultiplayer ? window.BancaMultiplayer.getMyClientId() : 'local';
 }
 
 function getMyNickname() {
@@ -3008,7 +3008,7 @@ function applyRemoteWorldSnapshot(snap) {
     }
 }
 
-function bindMultiplayerRoomUI(profile) {
+async function bindMultiplayerRoomUI(profile) {
     const roomBtn = document.getElementById('roomPickerBtn');
     const roomStatusText = document.getElementById('roomStatusText');
     const roomModal = document.getElementById('roomModal');
@@ -3056,7 +3056,7 @@ function bindMultiplayerRoomUI(profile) {
         });
     }
 
-    window.BancaMultiplayer.init(profile, {
+    return window.BancaMultiplayer.init(profile, {
         getLocalCoins: () => score,
         getLocalLevel: () => cannon.level,
         onSeatChange: (newSeat) => {
@@ -3065,6 +3065,9 @@ function bindMultiplayerRoomUI(profile) {
             cannon.angle = sp.isTop ? Math.PI / 2 : -Math.PI / 2;
         },
         onHostPromoted: () => {
+            if (fishes.length === 0) seedInitialOceanForHost();
+        },
+        onHostReadyToSeed: () => {
             if (fishes.length === 0) seedInitialOceanForHost();
         },
         onRoomResetWorld: (isSolo) => {
@@ -3109,8 +3112,8 @@ function bindMultiplayerRoomUI(profile) {
                 level: pkt.lv || 5,
                 isElectricMode: Boolean(pkt.el),
                 lockedFish: locked,
-                ownerId: pkt.u,
-                ownerNick: peer ? peer.nickname : 'Đồng Đội'
+                ownerId: pkt.cid || pkt.u,
+                ownerNick: pkt.nick || (peer ? peer.nickname : 'Đồng Đội')
             });
         },
         onRemoteSkill: (pkt, peer) => {
@@ -3141,7 +3144,7 @@ function bindMultiplayerRoomUI(profile) {
                     maxLife: 65,
                     width: 72,
                     tickCounter: 0,
-                    ownerId: pkt.u,
+                    ownerId: pkt.cid || pkt.u,
                     ownerNick: actorName
                 });
             } else if (pkt.type === 'electric') {
@@ -3162,10 +3165,26 @@ function bindMultiplayerRoomUI(profile) {
             spawnBoss(null, true);
         },
         onRoomState: (st) => {
+            const dotEl = roomBtn ? roomBtn.querySelector('.room-dot') : null;
+            if (dotEl) {
+                if (st.connState === 'connecting' || st.connState === 'reconnecting') {
+                    dotEl.style.background = '#facc15';
+                    dotEl.style.boxShadow = '0 0 8px #facc15';
+                } else {
+                    dotEl.style.background = '#4ade80';
+                    dotEl.style.boxShadow = '0 0 8px #4ade80';
+                }
+            }
             if (roomStatusText) {
-                roomStatusText.textContent = st.isSolo
-                    ? 'CHƠI ĐƠN (1/1)'
-                    : `${st.room} (${st.playerCount}/${st.maxSeats})`;
+                if (st.isSolo) {
+                    roomStatusText.textContent = 'CHƠI ĐƠN (1/1)';
+                } else if (st.connState === 'connecting') {
+                    roomStatusText.textContent = `ĐANG NỐI ${st.room}...`;
+                } else if (st.connState === 'reconnecting') {
+                    roomStatusText.textContent = `KẾT NỐI LẠI ${st.room}...`;
+                } else {
+                    roomStatusText.textContent = `${st.room} (${st.playerCount}/${st.maxSeats})`;
+                }
             }
             document.querySelectorAll('[data-room]').forEach((btn) => {
                 btn.classList.toggle('is-current', !st.isSolo && btn.getAttribute('data-room') === st.room);
@@ -3200,7 +3219,7 @@ function bindMultiplayerRoomUI(profile) {
                 }
                 seatsGrid.innerHTML = html.join('');
             }
-            if (st.isHost && fishes.length === 0) {
+            if (st.isHost && st.connState === 'solo' && fishes.length === 0) {
                 seedInitialOceanForHost();
             }
         }
@@ -3211,7 +3230,6 @@ window.onload = async function () {
     score = loadWalletFromStorage();
     updateFormattedScore();
     updateLayout();
-    initFishSpawners();
     requestAnimationFrame(gameLoop);
 
     if (window.ArcadeDB) {
@@ -3220,7 +3238,8 @@ window.onload = async function () {
         score = Math.max(0, Math.round(Number(profile.coins) || 0));
         updateFormattedScore();
         syncSkillInventoryFromProfile(profile, false);
-        bindMultiplayerRoomUI(profile);
+        await bindMultiplayerRoomUI(profile);
+        initFishSpawners();
 
         window.ArcadeDB.subscribeProfile((p, src) => {
             if (src === 'realtime') {
@@ -3235,5 +3254,7 @@ window.onload = async function () {
                 window.BancaMultiplayer.updateMyProfile(p);
             }
         });
+    } else {
+        initFishSpawners();
     }
 };

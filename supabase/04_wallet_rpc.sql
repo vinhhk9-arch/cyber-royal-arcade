@@ -1,8 +1,9 @@
 -- =====================================================================
--- CYBER ROYAL ARCADE - BƯỚC 2: HÀM RPC ĐỒNG BỘ XU AN TOÀN CHO NGƯỜI CHƠI
--- Cho phép người chơi đã đăng nhập cập nhật biến động xu từ game
--- (bắn cá, quay đỏ đen, nạp miễn phí) mà KHÔNG mở quyền UPDATE trực tiếp
--- lên cột coins/role/vật phẩm.
+-- CYBER ROYAL ARCADE - HÀM RPC ĐỒNG BỘ XU & ĐẶT CƯỢC AN TOÀN (ĐÃ GỠ GIỚI HẠN 5M)
+-- - Không giới hạn mức trừ xu / All-In với số dư lớn (50M, 500M, hàng tỷ xu).
+-- - Với p_reason = 'doden_bet': kiểm tra nguyên tử (atomic) đủ số dư trên DB
+--   trước khi trừ, tránh quay khống hoặc âm tiền.
+-- - Với p_reason = 'free_topup': giữ trần +2.000 xu mỗi lần nạp miễn phí.
 -- =====================================================================
 
 create or replace function public.apply_coin_delta(
@@ -30,14 +31,32 @@ begin
         return coalesce(v_new_coin, 0);
     end if;
 
-    -- Giới hạn mức biến động mỗi lần gọi để chống spam/tràn số
+    -- Chỉ giới hạn nút nạp miễn phí (+1.000 / +2.000 xu)
     if p_reason = 'free_topup' and (p_delta < 0 or p_delta > 2000) then
         raise exception 'Mức nạp miễn phí không hợp lệ.'
             using errcode = '22023';
     end if;
 
-    if abs(p_delta) > 5000000 then
-        raise exception 'Biến động xu vượt giới hạn cho phép.'
+    -- Đặt cược Đỏ Đen: bắt buộc trừ nguyên tử đúng số dư thật đang có trên DB
+    if p_reason = 'doden_bet' and p_delta < 0 then
+        update public.players
+        set coins = coins + p_delta,
+            updated_at = now()
+        where id = v_uid
+          and coins >= abs(p_delta)
+        returning coins into v_new_coin;
+
+        if not found then
+            raise exception 'Số dư xu trên máy chủ không đủ để đặt cược.'
+                using errcode = '22023';
+        end if;
+
+        return v_new_coin;
+    end if;
+
+    -- Biến động bắn cá & trả thưởng thắng Đỏ Đen (hỗ trợ cả ví hàng trăm triệu / tỷ xu)
+    if p_delta > 1000000000000 then
+        raise exception 'Biến động xu vượt ngưỡng an toàn.'
             using errcode = '22023';
     end if;
 
