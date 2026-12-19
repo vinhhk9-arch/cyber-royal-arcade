@@ -59,9 +59,11 @@
     let syncQueued = false;
     let lastWsWorldSyncAt = 0;
 
-    // Batched Guest -> Host hit damage queue
-    const pendingHitMap = new Map(); // Map<fid, totalDmg>
-    let hitFlushTimer = null;
+    // Micro-batched Server-Authoritative Combat Queue (resolve_banca_shots)
+    const combatQueue = [];
+    let combatFlushTimer = null;
+    let combatInFlight = null;
+    const processedKillFids = new Set();
 
     // Remote teammates Map<cid, PeerState>
     const peers = new Map();
@@ -350,42 +352,98 @@
         sendBroadcast('world_state', snap);
     }
 
-    function flushHitReports() {
-        if (hitFlushTimer) {
-            clearTimeout(hitFlushTimer);
-            hitFlushTimer = null;
+    async function flushServerCombatQueue() {
+        if (combatFlushTimer) {
+            clearTimeout(combatFlushTimer);
+            combatFlushTimer = null;
         }
-        if (pendingHitMap.size === 0) return;
-        if (isSoloMode || isHost || !isChannelSubscribed || !myProfile) {
-            pendingHitMap.clear();
-            return;
+        if (combatInFlight) {
+            try { await combatInFlight; } catch (_) {}
         }
-        const hits = [];
-        pendingHitMap.forEach((dmg, fid) => {
-            if (dmg > 0) hits.push([fid, Number(dmg.toFixed(1))]);
-        });
-        pendingHitMap.clear();
-        if (hits.length === 0) return;
+        if (combatQueue.length === 0 || !window.ArcadeDB || !myProfile) return null;
 
-        sendBroadcast('fish_hit', {
-            cid: myClientId,
-            u: myProfile.id,
-            nick: myProfile.nickname || 'Người Chơi',
-            s: mySeat,
-            hits
+        const batch = combatQueue.splice(0, 20);
+        let localWagerSum = 0;
+        const cleanEvents = batch.map((item) => {
+            localWagerSum += Number(item._localWager) || 0;
+            const copy = { ...item };
+            delete copy._localWager;
+            return copy;
         });
+
+        const activeRoomCode = isSoloMode ? 'SOLO' : currentRoom;
+        const activeNick = myProfile.nickname || 'Người Chơi';
+
+        combatInFlight = (async () => {
+            try {
+                const sb = window.ArcadeDB.getClient();
+                const { data, error } = await sb.rpc('resolve_banca_shots', {
+                    p_room: activeRoomCode,
+                    p_client_id: myClientId,
+                    p_nickname: activeNick,
+                    p_events: cleanEvents
+                });
+                if (error) throw error;
+
+                if (data) {
+                    if (handlers.onServerCombatResolved) {
+                        handlers.onServerCombatResolved(data, localWagerSum);
+                    }
+                    // Đồng bộ tức thì kết quả cá chết & HP từ Server xuống toàn bộ đồng đội trong phòng
+                    if (!isSoloMode && isChannelSubscribed) {
+                        if (Array.isArray(data.kills) && data.kills.length > 0) {
+                            sendBroadcast('server_kills', {
+                                cid: myClientId,
+                                kills: data.kills
+                            });
+                        }
+                        if (Array.isArray(data.hp_sync) && data.hp_sync.length > 0) {
+                            sendBroadcast('server_hp_sync', {
+                                cid: myClientId,
+                                list: data.hp_sync
+                            });
+                        }
+                    }
+                }
+                return data;
+            } catch (err) {
+                console.warn('[BancaMultiplayer] resolve_banca_shots error:', err);
+                if (handlers.onServerCombatError) {
+                    handlers.onServerCombatError(err, localWagerSum);
+                }
+                return null;
+            } finally {
+                combatInFlight = null;
+                if (combatQueue.length > 0 && !combatFlushTimer) {
+                    combatFlushTimer = setTimeout(flushServerCombatQueue, 75);
+                }
+            }
+        })();
+
+        return combatInFlight;
     }
 
-    function reportFishDamage(fid, dmg, immediate = false) {
-        if (!fid || dmg <= 0 || isSoloMode || isHost) return;
-        pendingHitMap.set(fid, (pendingHitMap.get(fid) || 0) + dmg);
-        if (immediate || pendingHitMap.size >= 8) {
-            flushHitReports();
+    function queueServerCombatEvent(ev, immediate = false) {
+        if (!ev) return;
+        combatQueue.push(ev);
+        if (immediate || combatQueue.length >= 10) {
+            flushServerCombatQueue();
             return;
         }
-        if (!hitFlushTimer) {
-            hitFlushTimer = setTimeout(flushHitReports, 60);
+        if (!combatFlushTimer) {
+            combatFlushTimer = setTimeout(flushServerCombatQueue, 85);
         }
+    }
+
+    function markKillProcessedOnce(fid) {
+        if (!fid) return false;
+        if (processedKillFids.has(fid)) return false;
+        processedKillFids.add(fid);
+        if (processedKillFids.size > 400) {
+            const first = processedKillFids.values().next().value;
+            processedKillFids.delete(first);
+        }
+        return true;
     }
 
     function clearTimersAndSocket() {
@@ -402,11 +460,10 @@
             clearTimeout(wsReconnectTimer);
             wsReconnectTimer = null;
         }
-        if (hitFlushTimer) {
-            clearTimeout(hitFlushTimer);
-            hitFlushTimer = null;
+        if (combatFlushTimer) {
+            clearTimeout(combatFlushTimer);
+            combatFlushTimer = null;
         }
-        pendingHitMap.clear();
 
         if (channel && window.ArcadeDB) {
             const oldCh = channel;
@@ -419,6 +476,9 @@
     }
 
     async function leaveChannel(notifyServer = true) {
+        try {
+            await flushServerCombatQueue();
+        } catch (_) {}
         intentionalLeave = true;
         roomGeneration++;
         if (notifyServer && channel && isChannelSubscribed && !isSoloMode) {
@@ -507,15 +567,21 @@
                     handlers.onRemoteFishSpawn(payload);
                 }
             })
-            .on('broadcast', { event: 'fish_hit' }, ({ payload }) => {
-                if (channel !== activeChannel || !payload) return;
-                if (isHost && roleConfirmed && handlers.onHostApplyRemoteHits) {
-                    handlers.onHostApplyRemoteHits(payload);
+            .on('broadcast', { event: 'server_kills' }, ({ payload }) => {
+                if (channel !== activeChannel || !payload || !Array.isArray(payload.kills)) return;
+                if (handlers.onRemoteServerKills) {
+                    handlers.onRemoteServerKills(payload.kills);
+                }
+            })
+            .on('broadcast', { event: 'server_hp_sync' }, ({ payload }) => {
+                if (channel !== activeChannel || !payload || !Array.isArray(payload.list)) return;
+                if (handlers.onRemoteServerHpSync) {
+                    handlers.onRemoteServerHpSync(payload.list);
                 }
             })
             .on('broadcast', { event: 'fish_kill' }, ({ payload }) => {
                 if (channel !== activeChannel || !payload) return;
-                if (!isHost && handlers.onRemoteFishKill) {
+                if (handlers.onRemoteFishKill) {
                     handlers.onRemoteFishKill(payload);
                 }
             })
@@ -618,6 +684,7 @@
 
         intentionalLeave = false;
         lastWsWorldSyncAt = 0;
+        processedKillFids.clear();
 
         if (!myProfile || roomCode === 'SOLO') {
             isSoloMode = true;
@@ -800,7 +867,9 @@
         broadcastSkill,
         broadcastFishSpawn,
         broadcastFishKill,
-        reportFishDamage,
+        queueServerCombatEvent,
+        flushServerCombatQueue,
+        markKillProcessedOnce,
         pushWorldStateOverWs,
         requestSpawnBoss,
         stepPeersFrame,

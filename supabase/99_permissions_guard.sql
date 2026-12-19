@@ -13,6 +13,9 @@ grant execute on function private.is_admin() to authenticated;
 
 revoke all on table private.banca_rooms from public, anon, authenticated;
 revoke all on table private.banca_room_seats from public, anon, authenticated;
+revoke all on table private.banca_rtp_settings from public, anon, authenticated;
+revoke all on table private.banca_room_fishes from public, anon, authenticated;
+revoke all on table private.banca_pool_logs from public, anon, authenticated;
 
 -- 2) Kiểm tra lại, báo lỗi ngay nếu còn sai
 do $$

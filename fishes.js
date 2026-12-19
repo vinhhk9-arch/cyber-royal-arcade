@@ -251,6 +251,31 @@ const BOSS_CATALOG = [
     }
 ];
 
+// Đồng bộ HP nội bộ & Hệ số thưởng (Multiplier) từ file cấu hình tập trung banca-rtp-config.js
+if (window.BANCA_RTP_CONFIG && window.BANCA_RTP_CONFIG.species) {
+    const refCost = (window.BANCA_RTP_CONFIG.weapons && window.BANCA_RTP_CONFIG.weapons.referenceBossBulletCost) || 80;
+    FISH_CATALOG.forEach((item) => {
+        const sc = window.BANCA_RTP_CONFIG.species[item.id];
+        if (sc) {
+            item.hp = sc.baseHp;
+            item.multiplier = sc.multiplier;
+            item.directMultiplier = sc.directMultiplier;
+            item.blastMultiplier = sc.blastMultiplier || 0;
+            item.reward = Math.round(refCost * sc.directMultiplier);
+            if (typeof sc.weight === 'number') item.weight = sc.weight;
+        }
+    });
+    BOSS_CATALOG.forEach((item) => {
+        const sc = window.BANCA_RTP_CONFIG.species[item.id];
+        if (sc) {
+            item.hp = sc.baseHp;
+            item.multiplier = sc.multiplier;
+            item.directMultiplier = sc.directMultiplier;
+            item.reward = sc.jackpot || Math.round(refCost * sc.multiplier);
+        }
+    });
+}
+
 // Hằng số giới hạn đàn cá đồng nhất 100% giữa PC & Mobile
 const MAX_ACTIVE_LIVE_FISH = 21;
 const MAX_TOTAL_FISH = 32;
@@ -469,9 +494,9 @@ function spawnRegularOrLargeFish(spreadAcrossScreen = false) {
     const margin = chosen.size * 2.1;
     // Vùng bơi an toàn y = 96..494, không chạm 2 trụ trên (y=42) và khay dưới (y=534)
     const yPos = 96 + Math.random() * (WORLD_H - 202);
-    const difficultyScale = 1 + (oceanLevel - 1) * 0.18;
-    const scaledReward = Math.round(chosen.reward * rewardMultiplier);
-    const scaledHp = Math.round(chosen.hp * difficultyScale);
+    // Độ khó & máu cá chuẩn hóa theo bảng cấu hình Server để thanh HP hiển thị khớp 100% với Server
+    const scaledReward = chosen.reward;
+    const scaledHp = Math.round(chosen.hp);
 
     const newFish = {
         fid: nextFishUid++,
@@ -534,9 +559,8 @@ function spawnBoss(forceSpecificIndex = null, fromHostRequest = false, customSta
     const fromLeft = Math.random() < 0.5;
     const margin = chosen.size * 2.0;
     const yPos = 135 + Math.random() * (WORLD_H - 280);
-    const difficultyScale = 1 + (oceanLevel - 1) * 0.22;
-    const scaledHp = Math.round(chosen.hp * difficultyScale);
-    const scaledReward = Math.round(chosen.reward * rewardMultiplier);
+    const scaledHp = Math.round(chosen.hp);
+    const scaledReward = Math.round(chosen.reward);
     const formattedReward = formatFishReward(scaledReward);
     const nowMs = getRoomServerMs();
 
@@ -626,19 +650,24 @@ function initFishSpawners() {
 }
 
 // =========================================================
-// 4. CƠ CHẾ KÍCH HOẠT CỦA 3 LOÀI CÁ ĐẶC BIỆT (ĐỒNG BỘ SÁT THƯƠNG)
+// 4. CƠ CHẾ KÍCH HOẠT CỦA 3 LOÀI CÁ ĐẶC BIỆT (SERVER-AUTHORITATIVE BLAST)
 // =========================================================
-function applySpecialSkillDamage(target, dmg, ownerId, ownerNick, shouldDealDamage) {
-    if (!target || target.isDead || !shouldDealDamage) return;
-    if (typeof dealLocalOrHostDamage === 'function') {
-        dealLocalOrHostDamage(target, dmg, ownerId, ownerNick);
-    }
+function sendSpecialBlastToServer(parentFid, hitTargets) {
+    if (!parentFid || !Array.isArray(hitTargets) || hitTargets.length === 0) return;
+    if (!window.BancaMultiplayer) return;
+    const lv = (typeof cannon === 'object' && cannon && cannon.level) ? cannon.level : 5;
+    window.BancaMultiplayer.queueServerCombatEvent({
+        kind: 'special_blast',
+        parentFid,
+        lv,
+        targets: hitTargets.slice(0, 8)
+    }, true);
 }
 
 function triggerSpecialFishMechanic(fish, ownerId = null, ownerNick = '') {
     const myCid = window.BancaMultiplayer ? window.BancaMultiplayer.getMyClientId() : 'local';
-    // Chỉ đúng người hạ gục cá đặc biệt mới tính sát thương lan để tránh nhân 4 sát thương khi 4 máy cùng chạy hiệu ứng
-    const ownsDamage = !ownerId || ownerId === myCid;
+    // Chỉ đúng người hạ gục cá đặc biệt mới gửi danh sách mục tiêu nổ lan lên Server để Server xét thưởng từ blast_budget
+    const ownsDamage = Boolean(fish && fish.fid) && (!ownerId || ownerId === myCid);
 
     if (fish.type === 'drill_crab') {
         sound.playLaserBlast();
@@ -651,6 +680,7 @@ function triggerSpecialFishMechanic(fish, ownerId = null, ownerNick = '') {
 
         const speed = 21;
         activeDrills.push({
+            parentFid: fish.fid,
             x: fish.x,
             y: fish.y,
             vx: Math.cos(aimAngle) * speed,
@@ -662,7 +692,9 @@ function triggerSpecialFishMechanic(fish, ownerId = null, ownerNick = '') {
             trail: [],
             ownerId,
             ownerNick,
-            ownsDamage
+            ownsDamage,
+            struckMap: new Map(),
+            blastSent: false
         });
 
         addFloatingText(fish.x, fish.y - 25, '🦀 PHÓNG MŨI KHOAN CƠ KHÍ!', '#38bdf8', 1.15);
@@ -685,6 +717,7 @@ function triggerSpecialFishMechanic(fish, ownerId = null, ownerNick = '') {
         const maxChainDistSq = 400 * 400;
         let prevX = fish.x;
         let prevY = fish.y;
+        const blastTargets = [];
 
         for (let i = fishes.length - 1; i >= 0; i--) {
             const target = fishes[i];
@@ -693,9 +726,16 @@ function triggerSpecialFishMechanic(fish, ownerId = null, ownerNick = '') {
             const dx = target.x - fish.x;
             const dy = target.y - fish.y;
             if (dx * dx + dy * dy <= maxChainDistSq) {
-                applySpecialSkillDamage(target, 150, ownerId, ownerNick, ownsDamage);
                 target.hitFlash = 8;
                 target.stunFrames = 75;
+                target.hp = Math.max(1, target.hp - 60);
+                if (target.fid) {
+                    blastTargets.push({
+                        fid: target.fid,
+                        boss: target.tier === 'boss' ? 1 : 0,
+                        idx: target.catIdx || 0
+                    });
+                }
 
                 lightningArcs.push({
                     x1: prevX,
@@ -712,6 +752,10 @@ function triggerSpecialFishMechanic(fish, ownerId = null, ownerNick = '') {
             }
         }
 
+        if (ownsDamage && blastTargets.length > 0) {
+            sendSpecialBlastToServer(fish.fid, blastTargets);
+        }
+
         addFloatingText(fish.x, fish.y - 25, `⚡ SÉT LAN (${struckCount} MỤC TIÊU)!`, '#facc15', 1.15);
 
     } else if (fish.type === 'nuke_fish') {
@@ -719,6 +763,7 @@ function triggerSpecialFishMechanic(fish, ownerId = null, ownerNick = '') {
         screenShake = Math.max(screenShake, 8);
 
         activeTimeBombs.push({
+            parentFid: fish.fid,
             x: Math.max(120, Math.min(WORLD_W - 120, fish.x)),
             y: Math.max(110, Math.min(WORLD_H - 140, fish.y)),
             radius: 520,
@@ -830,19 +875,31 @@ function updateAndDrawTimeBombs(dtMs = 16.67) {
             }
 
             let hitCount = 0;
+            const blastTargets = [];
             for (let k = fishes.length - 1; k >= 0; k--) {
                 const target = fishes[k];
                 if (target.isDead) continue;
                 const dx = target.x - b.x;
                 const dy = target.y - b.y;
                 if (dx * dx + dy * dy <= blastRadiusSq) {
-                    applySpecialSkillDamage(target, b.damage, b.ownerId, b.ownerNick, b.ownsDamage);
                     target.hitFlash = 14;
+                    target.hp = Math.max(1, target.hp - 120);
                     hitCount++;
+                    if (target.fid && blastTargets.length < 8) {
+                        blastTargets.push({
+                            fid: target.fid,
+                            boss: target.tier === 'boss' ? 1 : 0,
+                            idx: target.catIdx || 0
+                        });
+                    }
                 }
             }
 
-            addFloatingText(b.x, b.y, `💥 ĐẠI NỔ HẠT NHÂN (-${b.damage} HP • ${hitCount} MỤC TIÊU)!`, '#fde047', 1.3);
+            if (b.ownsDamage && blastTargets.length > 0) {
+                sendSpecialBlastToServer(b.parentFid, blastTargets);
+            }
+
+            addFloatingText(b.x, b.y, `💥 ĐẠI NỔ HẠT NHÂN (${hitCount} MỤC TIÊU)!`, '#fde047', 1.3);
             activeTimeBombs.splice(i, 1);
         }
     }
@@ -941,8 +998,19 @@ function updateAndDrawActiveDrills(dtMs = 16.67, step60 = 1) {
                 const dy = d.y - f.y;
                 const hitR = f.size * 0.9 + d.radius;
                 if (dx * dx + dy * dy <= hitR * hitR) {
-                    applySpecialSkillDamage(f, 18, d.ownerId, d.ownerNick, d.ownsDamage);
                     f.hitFlash = 4;
+                    f.hp = Math.max(1, f.hp - 18);
+                    if (d.ownsDamage && f.fid && d.struckMap && !d.struckMap.has(f.fid) && d.struckMap.size < 8) {
+                        d.struckMap.set(f.fid, {
+                            fid: f.fid,
+                            boss: f.tier === 'boss' ? 1 : 0,
+                            idx: f.catIdx || 0
+                        });
+                        if (!d.blastSent && d.struckMap.size >= 6) {
+                            d.blastSent = true;
+                            sendSpecialBlastToServer(d.parentFid, Array.from(d.struckMap.values()));
+                        }
+                    }
                 }
             }
         }
@@ -963,9 +1031,20 @@ function updateAndDrawActiveDrills(dtMs = 16.67, step60 = 1) {
                 const dx = d.x - f.x;
                 const dy = d.y - f.y;
                 if (dx * dx + dy * dy <= 170 * 170) {
-                    applySpecialSkillDamage(f, 90, d.ownerId, d.ownerNick, d.ownsDamage);
                     f.hitFlash = 7;
+                    f.hp = Math.max(1, f.hp - 45);
+                    if (d.ownsDamage && f.fid && d.struckMap && !d.struckMap.has(f.fid) && d.struckMap.size < 8) {
+                        d.struckMap.set(f.fid, {
+                            fid: f.fid,
+                            boss: f.tier === 'boss' ? 1 : 0,
+                            idx: f.catIdx || 0
+                        });
+                    }
                 }
+            }
+            if (d.ownsDamage && !d.blastSent && d.struckMap && d.struckMap.size > 0) {
+                d.blastSent = true;
+                sendSpecialBlastToServer(d.parentFid, Array.from(d.struckMap.values()));
             }
             activeDrills.splice(i, 1);
         }

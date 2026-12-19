@@ -1,4 +1,4 @@
-const CACHE = 'cyber-royal-arcade-v11';
+const CACHE = 'cyber-royal-arcade-v12';
 const ASSETS = [
     './',
     './index.html',
@@ -10,6 +10,7 @@ const ASSETS = [
     './mobile.css',
     './mobile.js',
     './supabase-client.js',
+    './banca-rtp-config.js',
     './multiplayer-banca.js',
     './fishes.js',
     './game.js',

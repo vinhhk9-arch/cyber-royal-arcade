@@ -23,15 +23,24 @@ const expBarFillEl = document.getElementById('expBarFill');
 const expTextEl = document.getElementById('expText');
 
 // ==========================================
-// 1. ĐỒNG BỘ VÍ XU VỚI SUPABASE & TOÀN SẢNH
+// 1. ĐỒNG BỘ VÍ XU SERVER-AUTHORITATIVE VỚI SUPABASE
 // ==========================================
 const WALLET_KEY = 'ARCADE_WALLET_COINS';
 const DEFAULT_WALLET_COINS = 2500;
 const walletChannel = ('BroadcastChannel' in window) ? new BroadcastChannel('ARCADE_WALLET_SYNC') : null;
 
+let serverVerifiedCoins = DEFAULT_WALLET_COINS;
+let inFlightWagerCoins = 0;
+let deferredRealtimeCoins = null;
 let score = DEFAULT_WALLET_COINS;
 let formattedScore = '2.500';
 let pendingScore = 0;
+
+function clampCoinValue(val) {
+    return window.ArcadeCoins
+        ? window.ArcadeCoins.clamp(val)
+        : Math.max(0, Math.round(Number(val) || 0));
+}
 
 function fmtArcadeCoin(val, compactFrom = 10000) {
     return window.ArcadeCoins
@@ -59,13 +68,7 @@ function loadWalletFromStorage() {
     }
 }
 
-function saveWalletToStorage(newScore, broadcast = true, reason = 'game', explicitDelta = null) {
-    const nextVal = window.ArcadeCoins
-        ? window.ArcadeCoins.clamp(newScore)
-        : Math.max(0, Math.round(Number(newScore) || 0));
-    const delta = explicitDelta !== null ? explicitDelta : (nextVal - score);
-    score = nextVal;
-    updateFormattedScore();
+function persistDisplayedScoreToStorage(broadcast = true) {
     try {
         const storedStr = window.ArcadeCoins ? window.ArcadeCoins.toDbIntString(score) : String(score);
         localStorage.setItem(WALLET_KEY, storedStr);
@@ -73,21 +76,41 @@ function saveWalletToStorage(newScore, broadcast = true, reason = 'game', explic
             walletChannel.postMessage({ type: 'WALLET_UPDATE', coins: score, source: 'banca' });
         }
     } catch (_) {}
-    if (window.ArcadeDB && delta !== 0) {
-        window.ArcadeDB.queueCoinDelta(delta, reason, reason === 'free_topup');
+}
+
+function recomputeDisplayedWalletScore(broadcast = false) {
+    if (inFlightWagerCoins <= 0 && deferredRealtimeCoins !== null) {
+        serverVerifiedCoins = clampCoinValue(deferredRealtimeCoins);
+        deferredRealtimeCoins = null;
+    }
+    const rawAvailable = serverVerifiedCoins - inFlightWagerCoins - pendingScore;
+    score = clampCoinValue(Math.max(0, rawAvailable));
+    updateFormattedScore();
+    if (broadcast) {
+        persistDisplayedScoreToStorage(true);
+    }
+}
+
+function settleAllMidAirLocalBullets() {
+    if (typeof bullets === 'undefined' || !Array.isArray(bullets)) return;
+    for (let i = 0; i < bullets.length; i++) {
+        const b = bullets[i];
+        if (b && !b.isRemoteVisual && !b.serverReported) {
+            reportLocalBulletToServer(b, []);
+        }
     }
 }
 
 function flushPendingCoinsToWallet() {
-    if (pendingScore > 0) {
-        const added = pendingScore;
+    if (pendingScore > 0 || (typeof flyingCoins !== 'undefined' && flyingCoins.length > 0)) {
         pendingScore = 0;
-        flyingCoins.length = 0;
-        saveWalletToStorage(score + added, true, 'game', added);
+        if (typeof flyingCoins !== 'undefined') flyingCoins.length = 0;
+        recomputeDisplayedWalletScore(true);
     }
 }
 
 async function navigateWithWalletSync(targetFile) {
+    settleAllMidAirLocalBullets();
     flushPendingCoinsToWallet();
     if (window.BancaMultiplayer) {
         await window.BancaMultiplayer.leaveChannel(true);
@@ -98,15 +121,15 @@ async function navigateWithWalletSync(targetFile) {
     window.location.href = targetFile;
 }
 
-score = loadWalletFromStorage();
-updateFormattedScore();
+serverVerifiedCoins = loadWalletFromStorage();
+recomputeDisplayedWalletScore(false);
 
 window.addEventListener('storage', (e) => {
-    if (e.key === WALLET_KEY && e.newValue !== null) {
+    if (e.key === WALLET_KEY && e.newValue !== null && inFlightWagerCoins <= 0) {
         const incoming = Number(e.newValue);
         if (isFinite(incoming) && !isNaN(incoming)) {
-            score = window.ArcadeCoins ? window.ArcadeCoins.clamp(incoming) : Math.max(0, incoming);
-            updateFormattedScore();
+            serverVerifiedCoins = clampCoinValue(incoming);
+            recomputeDisplayedWalletScore(false);
             coinBoxPulse = 1.0;
         }
     }
@@ -114,20 +137,29 @@ window.addEventListener('storage', (e) => {
 
 if (walletChannel) {
     walletChannel.onmessage = (event) => {
-        if (event.data && event.data.type === 'WALLET_UPDATE' && typeof event.data.coins === 'number') {
-            score = window.ArcadeCoins ? window.ArcadeCoins.clamp(event.data.coins) : Math.max(0, Math.round(event.data.coins));
-            updateFormattedScore();
+        if (
+            event.data &&
+            event.data.type === 'WALLET_UPDATE' &&
+            event.data.source !== 'banca' &&
+            typeof event.data.coins === 'number' &&
+            inFlightWagerCoins <= 0
+        ) {
+            serverVerifiedCoins = clampCoinValue(event.data.coins);
+            recomputeDisplayedWalletScore(false);
             coinBoxPulse = 1.0;
         }
     };
 }
 
 window.addEventListener('pageshow', () => {
-    score = loadWalletFromStorage();
-    updateFormattedScore();
+    if (inFlightWagerCoins <= 0) {
+        serverVerifiedCoins = loadWalletFromStorage();
+        recomputeDisplayedWalletScore(false);
+    }
 });
 
 window.addEventListener('beforeunload', () => {
+    settleAllMidAirLocalBullets();
     flushPendingCoinsToWallet();
 });
 document.addEventListener('visibilitychange', () => {
@@ -609,6 +641,28 @@ const TURRET_SPECS = {
     }
 };
 
+// Đồng bộ giá đạn & giá kỹ năng trực tiếp từ file cấu hình trung tâm banca-rtp-config.js
+if (window.BANCA_RTP_CONFIG && window.BANCA_RTP_CONFIG.weapons) {
+    const wCfg = window.BANCA_RTP_CONFIG.weapons;
+    if (wCfg.turretCosts) {
+        Object.keys(TURRET_SPECS).forEach((lvKey) => {
+            const c = Number(wCfg.turretCosts[lvKey]);
+            if (isFinite(c) && c > 0) {
+                TURRET_SPECS[lvKey].cost = c;
+                TURRET_SPECS[lvKey].damage = c;
+            }
+        });
+    }
+    if (wCfg.skillCosts) {
+        Object.keys(SKILLS_CONFIG).forEach((skKey) => {
+            const sc = Number(wCfg.skillCosts[skKey]);
+            if (isFinite(sc) && sc > 0) {
+                SKILLS_CONFIG[skKey].cost = sc;
+            }
+        });
+    }
+}
+
 const cannon = {
     x: 0,
     y: 0,
@@ -827,8 +881,10 @@ function updateProgressionHUD() {
     const stage = OCEAN_STAGES[(oceanLevel - 1) % OCEAN_STAGES.length];
     if (stageLevelBadgeEl) stageLevelBadgeEl.textContent = `CẤP ${oceanLevel}`;
     if (stageNameTextEl) stageNameTextEl.textContent = stage.name;
-    const bonusPct = Math.round((rewardMultiplier - 1) * 100);
-    if (stageBonusTextEl) stageBonusTextEl.textContent = `+${bonusPct}% XU`;
+    const rtpPct = (window.BANCA_RTP_CONFIG && window.BANCA_RTP_CONFIG.rtp)
+        ? Math.round(window.BANCA_RTP_CONFIG.rtp.targetRtp * 100)
+        : 94;
+    if (stageBonusTextEl) stageBonusTextEl.textContent = `RTP ${rtpPct}%`;
     const pct = Math.min(100, Math.round((currentExp / expToNextLevel) * 100));
     if (expBarFillEl) expBarFillEl.style.width = `${pct}%`;
     if (expTextEl) expTextEl.textContent = `${Math.floor(currentExp)}/${expToNextLevel}`;
@@ -840,7 +896,7 @@ function addOceanExp(amount) {
         currentExp -= expToNextLevel;
         oceanLevel++;
         expToNextLevel = Math.round(450 * Math.pow(1.32, oceanLevel - 1));
-        rewardMultiplier = 1 + (oceanLevel - 1) * 0.10;
+        rewardMultiplier = 1.0;
         triggerOceanLevelUp();
     }
     updateProgressionHUD();
@@ -852,7 +908,6 @@ function triggerOceanLevelUp() {
     screenShake = 14;
 
     const stage = OCEAN_STAGES[(oceanLevel - 1) % OCEAN_STAGES.length];
-    const levelBonusCoins = 1500;
 
     shockwaves.push({
         x: cannon.x,
@@ -864,19 +919,10 @@ function triggerOceanLevelUp() {
         lineWidth: 8
     });
 
-    for (let i = 0; i < 15; i++) {
-        spawnFlyingCoin(
-            WORLD_W / 2 + (Math.random() - 0.5) * 240,
-            WORLD_H / 2 + (Math.random() - 0.5) * 110,
-            100,
-            i * 2
-        );
-    }
-
     bossWarningBanner = {
         alpha: 1.35,
         text: `🌟 THĂNG CẤP ĐẠI DƯƠNG: CẤP ${oceanLevel} - ${stage.name} 🌟`,
-        subtext: `THƯỞNG LÊN CẤP +${levelBonusCoins.toLocaleString('vi-VN')} XU • ĐỘ KHÓ & THƯỞNG TĂNG!`,
+        subtext: `MỞ KHÓA VÙNG BIỂN MỚI & TRIỆU HỒI ĐẠI BOSS LÊN BÀN!`,
         color: '#4ade80'
     };
 
@@ -888,7 +934,7 @@ function triggerOceanLevelUp() {
 updateProgressionHUD();
 
 // ==========================================
-// 6. KÍCH HOẠT 3 KỸ NĂNG & TRỪ VẬT PHẨM DB
+// 6. KÍCH HOẠT 3 KỸ NĂNG & TRỪ VẬT PHẨM / XU SERVER-AUTHORITATIVE
 // ==========================================
 function activateSupportSkill(skillId) {
     sound.init();
@@ -916,7 +962,7 @@ function activateSupportSkill(skillId) {
         addFloatingText(
             cannon.coinBox.x + cannon.coinBox.w / 2 + 20,
             cannon.coinBox.y - 24,
-            `⚠️ HẾT VẬT PHẨM & CẦN ${cfg.cost.toLocaleString('vi-VN')} XU!`,
+            `⚠️ HẾT VẬT PHẨM & CẦN ${fmtArcadeCoin(cfg.cost)} XU!`,
             '#f43f5e',
             0.95
         );
@@ -924,14 +970,23 @@ function activateSupportSkill(skillId) {
     }
 
     if (skillId === 'freeze') {
-        let costLabel = `-${cfg.cost} XU`;
+        let costLabel = `-${fmtArcadeCoin(cfg.cost)} XU`;
         if (hasStock) {
             skillInventory.freeze = Math.max(0, skillInventory.freeze - 1);
             itemRackPulse = 1.0;
             costLabel = `DÙNG VẬT PHẨM • CÒN x${skillInventory.freeze}`;
             if (window.ArcadeDB) window.ArcadeDB.consumeSkillItem('freeze');
         } else {
-            saveWalletToStorage(score - cfg.cost, true, 'game', -cfg.cost);
+            inFlightWagerCoins += cfg.cost;
+            recomputeDisplayedWalletScore(true);
+            if (window.BancaMultiplayer) {
+                window.BancaMultiplayer.queueServerCombatEvent({
+                    kind: 'paid_skill',
+                    skill: 'freeze',
+                    _localWager: cfg.cost,
+                    targets: []
+                }, true);
+            }
         }
         cfg.lastUsed = now;
         sound.playFreezeSkill();
@@ -975,14 +1030,23 @@ function activateSupportSkill(skillId) {
         );
 
     } else if (skillId === 'electric') {
-        let costLabel = `-1.200 XU`;
+        let costLabel = `-${fmtArcadeCoin(cfg.cost)} XU`;
         if (hasStock) {
             skillInventory.electric = Math.max(0, skillInventory.electric - 1);
             itemRackPulse = 1.0;
             costLabel = `DÙNG VẬT PHẨM • CÒN x${skillInventory.electric}`;
             if (window.ArcadeDB) window.ArcadeDB.consumeSkillItem('electric');
         } else {
-            saveWalletToStorage(score - cfg.cost, true, 'game', -cfg.cost);
+            inFlightWagerCoins += cfg.cost;
+            recomputeDisplayedWalletScore(true);
+            if (window.BancaMultiplayer) {
+                window.BancaMultiplayer.queueServerCombatEvent({
+                    kind: 'paid_skill',
+                    skill: 'electric',
+                    _localWager: cfg.cost,
+                    targets: []
+                }, true);
+            }
         }
         cfg.lastUsed = now;
         sound.playElectricZap();
@@ -1017,6 +1081,31 @@ function activateSupportSkill(skillId) {
     }
 }
 
+function collectLaserBeamTargets(originX, originY, angle, beamWidth = 76) {
+    const beamLen = WORLD_W * 1.4;
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
+    const candidates = [];
+
+    for (let k = 0; k < fishes.length; k++) {
+        const f = fishes[k];
+        if (!f || f.isDead || !f.fid) continue;
+        const dx = f.x - originX;
+        const dy = f.y - originY;
+        const proj = dx * cosA + dy * sinA;
+        if (proj > 0 && proj < beamLen) {
+            const perpDist = Math.abs(-dx * sinA + dy * cosA);
+            if (perpDist < f.size * 0.9 + beamWidth * 0.55) {
+                const priority = f.tier === 'boss' ? 0 : (f.tier === 'special' ? 1 : (f.tier === 'large' ? 2 : 3));
+                candidates.push({ fish: f, priority, proj });
+            }
+        }
+    }
+
+    candidates.sort((a, b) => (a.priority - b.priority) || (a.proj - b.proj));
+    return candidates.slice(0, 8).map((c) => c.fish);
+}
+
 function fireAimedLaser() {
     if (!laserAimMode) return;
     const cfg = SKILLS_CONFIG.laser;
@@ -1026,18 +1115,41 @@ function fireAimedLaser() {
     if (!hasStock && score < cfg.cost) {
         laserAimMode = false;
         coinBoxPulse = 1.4;
-        addFloatingText(WORLD_W / 2, WORLD_H - 92, '⚠️ HẾT VẬT PHẨM & KHÔNG ĐỦ 600 XU BẮN LAZE!', '#f43f5e', 1.0);
+        addFloatingText(WORLD_W / 2, WORLD_H - 92, `⚠️ HẾT VẬT PHẨM & KHÔNG ĐỦ ${fmtArcadeCoin(cfg.cost)} XU BẮN LAZE!`, '#f43f5e', 1.0);
         return;
     }
 
-    let costLabel = `-${cfg.cost} XU`;
+    const hitFishes = collectLaserBeamTargets(cannon.x, cannon.y, cannon.angle, 76);
+    const serverTargets = hitFishes.map((f) => buildServerTargetEntry(f)).filter(Boolean);
+    const perTargetChip = serverTargets.length > 0 ? (cfg.cost / serverTargets.length) : 0;
+    for (let i = 0; i < hitFishes.length; i++) {
+        applyVisualDamagePreview(hitFishes[i], i === 0 ? cfg.cost * 0.68 : perTargetChip * 0.45);
+    }
+
+    let costLabel = `-${fmtArcadeCoin(cfg.cost)} XU`;
     if (hasStock) {
         skillInventory.laser = Math.max(0, skillInventory.laser - 1);
         itemRackPulse = 1.0;
         costLabel = `DÙNG VẬT PHẨM • CÒN x${skillInventory.laser}`;
-        if (window.ArcadeDB) window.ArcadeDB.consumeSkillItem('laser');
+        if (window.BancaMultiplayer) {
+            window.BancaMultiplayer.queueServerCombatEvent({
+                kind: 'free_laser_item',
+                targets: serverTargets
+            }, true);
+        } else if (window.ArcadeDB) {
+            window.ArcadeDB.consumeSkillItem('laser');
+        }
     } else {
-        saveWalletToStorage(score - cfg.cost, true);
+        inFlightWagerCoins += cfg.cost;
+        recomputeDisplayedWalletScore(true);
+        if (window.BancaMultiplayer) {
+            window.BancaMultiplayer.queueServerCombatEvent({
+                kind: 'paid_skill',
+                skill: 'laser',
+                _localWager: cfg.cost,
+                targets: serverTargets
+            }, true);
+        }
     }
     cfg.lastUsed = now;
     laserAimMode = false;
@@ -1159,11 +1271,27 @@ function changeTurretLevel(deltaOrExact, isExact = false) {
     }
 }
 
-function triggerFreeRecharge() {
+let freeRechargeInFlight = false;
+async function triggerFreeRecharge() {
     sound.init();
-    saveWalletToStorage(score + 1000, true, 'free_topup', 1000);
-    coinBoxPulse = 1.25;
-    addFloatingText(cannon.coinBox.x + cannon.coinBox.w / 2, cannon.coinBox.y - 18, '🎁 +1.000 XU TIẾP TẾ!', '#4ade80', 1.05);
+    if (freeRechargeInFlight) return;
+    freeRechargeInFlight = true;
+    try {
+        if (window.ArcadeDB) {
+            const nextCoins = await window.ArcadeDB.commitImmediateDelta(1000, 'free_topup');
+            serverVerifiedCoins = clampCoinValue(nextCoins);
+        } else {
+            serverVerifiedCoins = clampCoinValue(serverVerifiedCoins + 1000);
+        }
+        recomputeDisplayedWalletScore(true);
+        coinBoxPulse = 1.25;
+        addFloatingText(cannon.coinBox.x + cannon.coinBox.w / 2, cannon.coinBox.y - 18, '🎁 +1.000 XU TIẾP TẾ!', '#4ade80', 1.05);
+    } catch (err) {
+        addFloatingText(cannon.coinBox.x + cannon.coinBox.w / 2 + 20, cannon.coinBox.y - 18, '⚠️ LỖI KẾT NỐI NẠP TIẾP TẾ!', '#f43f5e', 0.9);
+        console.warn('[Banca] triggerFreeRecharge failed:', err);
+    } finally {
+        freeRechargeInFlight = false;
+    }
 }
 
 function addParticle(x, y, vx, vy, radius, color, decay) {
@@ -1176,7 +1304,40 @@ function addFloatingText(x, y, text, color, scale = 1.0) {
     floatingTexts.push({ x, y, text, color, alpha: 1, scale });
 }
 
-function spawnTurretBullet({ seatIdx, angle, level, isElectricMode, lockedFish, ownerId, ownerNick, isRemoteVisual = false }) {
+function buildServerTargetEntry(fish) {
+    if (!fish || !fish.fid) return null;
+    return {
+        fid: fish.fid,
+        boss: fish.tier === 'boss' ? 1 : 0,
+        idx: fish.catIdx || 0
+    };
+}
+
+function applyVisualDamagePreview(target, stakeAlloc) {
+    if (!target || target.isDead || stakeAlloc <= 0) return;
+    target.hitFlash = Math.max(target.hitFlash || 0, 5);
+    // Phản hồi HP trực quan làm cá yếu dần (luôn giữ >= 1 HP trên client; kết liễu chỉ do Server quyết định)
+    target.hp = Math.max(1, target.hp - stakeAlloc);
+}
+
+function reportLocalBulletToServer(bullet, targets = []) {
+    if (!bullet || bullet.isRemoteVisual || bullet.serverReported) return;
+    bullet.serverReported = true;
+    const cost = Number(bullet.wagerCost) || (TURRET_SPECS[bullet.level] ? TURRET_SPECS[bullet.level].cost : 5);
+    if (window.BancaMultiplayer) {
+        window.BancaMultiplayer.queueServerCombatEvent({
+            kind: 'bullet',
+            lv: bullet.level || 1,
+            _localWager: cost,
+            targets: Array.isArray(targets) ? targets.slice(0, 4) : []
+        }, false);
+    } else {
+        inFlightWagerCoins = Math.max(0, inFlightWagerCoins - cost);
+        recomputeDisplayedWalletScore(false);
+    }
+}
+
+function spawnTurretBullet({ seatIdx, angle, level, isElectricMode, lockedFish, ownerId, ownerNick, isRemoteVisual = false, wagerCost = 0 }) {
     const spec = TURRET_SPECS[level] || TURRET_SPECS[5];
     const seatPos = SEAT_POSITIONS[seatIdx] || SEAT_POSITIONS[0];
     const barrelTipDist = spec.barrelLen + 4;
@@ -1184,7 +1345,10 @@ function spawnTurretBullet({ seatIdx, angle, level, isElectricMode, lockedFish, 
     const spawnY = seatPos.y + Math.sin(angle) * barrelTipDist;
 
     if (bullets.length >= 76) {
-        bullets.shift();
+        const evicted = bullets.shift();
+        if (evicted && !evicted.isRemoteVisual && !evicted.serverReported) {
+            reportLocalBulletToServer(evicted, []);
+        }
     }
 
     bullets.push({
@@ -1194,6 +1358,8 @@ function spawnTurretBullet({ seatIdx, angle, level, isElectricMode, lockedFish, 
         vy: Math.sin(angle) * (isElectricMode ? 24 : spec.speed),
         radius: spec.bulletRadius,
         power: spec.damage,
+        wagerCost: isRemoteVisual ? 0 : (wagerCost || spec.cost),
+        serverReported: Boolean(isRemoteVisual),
         netRadius: spec.netRadius,
         level,
         color: isElectricMode ? '#00f2fe' : spec.color,
@@ -1240,7 +1406,8 @@ function tryShoot(perfNow) {
     }
 
     sound.init();
-    saveWalletToStorage(score - spec.cost, true, 'game', -spec.cost);
+    inFlightWagerCoins += spec.cost;
+    recomputeDisplayedWalletScore(true);
     lastShotTime = perfNow;
 
     rapidFireArmorBuff = Math.min(0.45, rapidFireArmorBuff + 0.032);
@@ -1257,7 +1424,8 @@ function tryShoot(perfNow) {
         lockedFish: lockedTarget,
         ownerId: getMyUserId(),
         ownerNick: getMyNickname(),
-        isRemoteVisual: false
+        isRemoteVisual: false,
+        wagerCost: spec.cost
     });
 
     if (window.BancaMultiplayer) {
@@ -1271,67 +1439,24 @@ function tryShoot(perfNow) {
     }
 }
 
-// Hàm sát thương chuẩn đồng bộ Host / Guest:
-// - Host: trừ thẳng HP trên Host và phát lệnh fish_kill khi cá nổ.
-// - Guest: báo cáo fish_hit tức thì lên Host để Host trừ máu thật và phát fish_kill đồng bộ cho cả phòng.
-function dealLocalOrHostDamage(target, dmg, ownerId, ownerNick) {
-    if (!target || target.isDead || dmg <= 0) return;
-    const isOnlineGuest = window.BancaMultiplayer &&
-        !window.BancaMultiplayer.isSolo() &&
-        !window.BancaMultiplayer.isHost();
-
-    if (!isOnlineGuest) {
-        if (ownerId) {
-            target.lastHitBy = ownerId;
-            target.lastHitNick = ownerNick || '';
-        }
-        target.hp -= dmg;
-    } else {
-        const willLikelyKill = (target.hp - dmg) <= 1;
-        target.hp = Math.max(1, target.hp - dmg);
-        window.BancaMultiplayer.reportFishDamage(target.fid, dmg, willLikelyKill);
-    }
-}
-
-function applyRemoteHitsOnHost(pkt) {
-    if (!pkt || !Array.isArray(pkt.hits) || !isAuthoritativeHost()) return;
-    const attackerId = pkt.cid || pkt.u || 'peer';
-    const attackerNick = pkt.nick || 'Đồng Đội';
-
-    for (let h = 0; h < pkt.hits.length; h++) {
-        const item = pkt.hits[h];
-        if (!Array.isArray(item) || item.length < 2) continue;
-        const fid = Number(item[0]);
-        const dmg = Math.max(0, Math.min(2500, Number(item[1]) || 0));
-        if (!fid || dmg <= 0) continue;
-
-        for (let i = 0; i < fishes.length; i++) {
-            const f = fishes[i];
-            if (f.fid === fid && !f.isDead) {
-                f.lastHitBy = attackerId;
-                f.lastHitNick = attackerNick;
-                f.hp -= dmg;
-                f.hitFlash = Math.max(f.hitFlash, 4);
-                break;
-            }
-        }
-    }
-    sweepDeadFishes();
+function applyRemoteHitsOnHost(_pkt) {
+    // Đã chuyển hoàn toàn sang Server-Authoritative (resolve_banca_shots): không tin sát thương từ client
 }
 
 function triggerElectricShockHit(hitFish, basePower, bullet = null) {
     const isVisualOnly = Boolean(bullet && bullet.isRemoteVisual);
     if (!isVisualOnly) sound.playElectricZap();
 
-    const ownerId = bullet ? bullet.ownerId : getMyUserId();
-    const ownerNick = bullet ? bullet.ownerNick : getMyNickname();
     const seatPos = SEAT_POSITIONS[bullet ? bullet.seat : getMySeatIndex()] || cannon;
-    const rapidPenalty = 1 - rapidFireArmorBuff * 0.65;
+    const bulletCost = bullet && bullet.wagerCost ? bullet.wagerCost : basePower;
+    const hitTargets = [];
 
     hitFish.stunFrames = 25;
     hitFish.hitFlash = 6;
     if (!isVisualOnly) {
-        dealLocalOrHostDamage(hitFish, basePower * 1.25 * rapidPenalty, ownerId, ownerNick);
+        const primaryEntry = buildServerTargetEntry(hitFish);
+        if (primaryEntry) hitTargets.push(primaryEntry);
+        applyVisualDamagePreview(hitFish, bulletCost * 0.68);
     }
 
     let chainCount = 0;
@@ -1346,7 +1471,9 @@ function triggerElectricShockHit(hitFish, basePower, bullet = null) {
             other.hitFlash = 5;
             other.stunFrames = 18;
             if (!isVisualOnly) {
-                dealLocalOrHostDamage(other, basePower * 0.55 * rapidPenalty, ownerId, ownerNick);
+                const secEntry = buildServerTargetEntry(other);
+                if (secEntry) hitTargets.push(secEntry);
+                applyVisualDamagePreview(other, bulletCost * 0.11);
             }
             if (lightningArcs.length < 16) {
                 lightningArcs.push({
@@ -1360,6 +1487,10 @@ function triggerElectricShockHit(hitFish, basePower, bullet = null) {
             chainCount++;
             if (chainCount >= 3) break;
         }
+    }
+
+    if (!isVisualOnly && bullet) {
+        reportLocalBulletToServer(bullet, hitTargets);
     }
 
     if (Math.random() < 0.4 && lightningArcs.length < 16) {
@@ -1584,8 +1715,10 @@ if (soundBtnEl) {
 // 9. THƯỞNG XU BAY VÀO KHAY, ĐÓNG BĂNG & NỔ HŨ BOSS
 // ==========================================
 function spawnFlyingCoin(startX, startY, value, delayFrames = 0) {
+    if (!value || value <= 0) return;
     if (flyingCoins.length >= 36) {
-        saveWalletToStorage(score + value, true, 'game', value);
+        coinBoxPulse = 1.0;
+        recomputeDisplayedWalletScore(true);
         return;
     }
     pendingScore += value;
@@ -1789,67 +1922,87 @@ function findSeatByUserId(cid) {
 }
 
 function sweepDeadFishes() {
-    if (window.BancaMultiplayer && !window.BancaMultiplayer.isSolo() && !isAuthoritativeHost()) {
-        return;
-    }
+    // Server-Authoritative Mode: Client không bao giờ tự quyết định hạ cá hay tự cộng thưởng.
+}
 
-    let foundDead = true;
-    let safety = 0;
-    while (foundDead && safety < 8) {
-        foundDead = false;
-        safety++;
-        for (let i = fishes.length - 1; i >= 0; i--) {
+function applyServerHpSync(hpList) {
+    if (!Array.isArray(hpList) || hpList.length === 0) return;
+    for (let h = 0; h < hpList.length; h++) {
+        const item = hpList[h];
+        if (!Array.isArray(item) || item.length < 2) continue;
+        const fid = Number(item[0]);
+        const nextHp = Number(item[1]);
+        const nextMaxHp = Number(item[2]);
+        if (!fid || !isFinite(nextHp)) continue;
+        for (let i = 0; i < fishes.length; i++) {
             const f = fishes[i];
-            if (f.hp <= 0 && !f.isDead) {
-                f.isDead = true;
-                fishes.splice(i, 1);
-                const killerId = f.lastHitBy || getMyUserId();
-                const killerNick = f.lastHitNick || getMyNickname();
-                if (window.BancaMultiplayer) {
-                    window.BancaMultiplayer.broadcastFishKill({
-                        fid: f.fid,
-                        boss: f.tier === 'boss' ? 1 : 0,
-                        idx: f.catIdx || 0,
-                        killerId,
-                        killerNick,
-                        reward: f.reward,
-                        exp: f.exp,
-                        x: Math.round(f.x),
-                        y: Math.round(f.y)
-                    });
+            if (f.fid === fid && !f.isDead) {
+                if (isFinite(nextMaxHp) && nextMaxHp > 0) {
+                    f.maxHp = nextMaxHp;
                 }
-                onFishDefeated(f, killerId, killerNick);
-                foundDead = true;
+                f.hp = Math.max(1, Math.min(f.maxHp, nextHp));
+                break;
             }
         }
     }
 }
 
-function handleRemoteFishKill(pkt) {
-    if (!pkt || !pkt.fid) return;
-    let deadFish = null;
-    for (let i = fishes.length - 1; i >= 0; i--) {
-        if (fishes[i].fid === pkt.fid) {
-            deadFish = fishes[i];
-            deadFish.isDead = true;
-            fishes.splice(i, 1);
-            break;
+function processServerKillsList(kills) {
+    if (!Array.isArray(kills) || kills.length === 0) return;
+    for (let kIdx = 0; kIdx < kills.length; kIdx++) {
+        const pkt = kills[kIdx];
+        if (!pkt || !pkt.fid) continue;
+        if (window.BancaMultiplayer && !window.BancaMultiplayer.markKillProcessedOnce(pkt.fid)) {
+            continue;
         }
-    }
-    if (!deadFish) {
-        deadFish = reconstructFishStubFromKillPacket(pkt);
-    } else {
+
+        let deadFish = null;
+        for (let i = fishes.length - 1; i >= 0; i--) {
+            if (fishes[i].fid === pkt.fid) {
+                deadFish = fishes[i];
+                deadFish.isDead = true;
+                fishes.splice(i, 1);
+                break;
+            }
+        }
+        if (!deadFish) {
+            deadFish = reconstructFishStubFromKillPacket(pkt);
+        }
         if (typeof pkt.x === 'number') deadFish.x = pkt.x;
         if (typeof pkt.y === 'number') deadFish.y = pkt.y;
-        if (typeof pkt.reward === 'number') {
-            deadFish.reward = pkt.reward;
-            deadFish.rewardFormatted = fmtArcadeCoin(pkt.reward);
-        }
+        const finisherReward = Math.max(0, Math.round(Number(pkt.reward) || 0));
+        deadFish.reward = finisherReward;
+        deadFish.rewardFormatted = fmtArcadeCoin(finisherReward);
+
+        onFishDefeated(deadFish, pkt.killerId, pkt.killerNick, pkt);
     }
-    onFishDefeated(deadFish, pkt.killerId, pkt.killerNick);
 }
 
-function onFishDefeated(fish, killerId = getMyUserId(), killerNick = getMyNickname()) {
+function handleRemoteFishKill(pkt) {
+    if (!pkt || !pkt.fid) return;
+    processServerKillsList([pkt]);
+}
+
+function spawnRewardCoinsToPlayerBox(originX, originY, spreadSize, totalAmount, coinCount) {
+    if (!totalAmount || totalAmount <= 0) return;
+    const count = Math.max(1, coinCount);
+    const baseVal = Math.floor(totalAmount / count);
+    const remainder = totalAmount - baseVal * count;
+
+    for (let c = 0; c < count; c++) {
+        const coinValue = baseVal + (c === 0 ? remainder : 0);
+        if (coinValue > 0) {
+            spawnFlyingCoin(
+                originX + (Math.random() - 0.5) * spreadSize,
+                originY + (Math.random() - 0.5) * spreadSize,
+                coinValue,
+                c * 2
+            );
+        }
+    }
+}
+
+function onFishDefeated(fish, killerId = getMyUserId(), killerNick = getMyNickname(), killMeta = null) {
     if (fish === pinnedElectricTarget) {
         pinnedElectricTarget = null;
     }
@@ -1858,30 +2011,32 @@ function onFishDefeated(fish, killerId = getMyUserId(), killerNick = getMyNickna
         triggerSpecialFishMechanic(fish, killerId, killerNick);
     }
 
-    const isMine = (killerId === getMyUserId());
+    const myCid = getMyUserId();
+    const isMine = (killerId === myCid);
     const isBoss = fish.tier === 'boss';
     const isSpecial = fish.tier === 'special';
 
+    const assistCid = killMeta && killMeta.assistCid ? killMeta.assistCid : null;
+    const assistNick = killMeta && killMeta.assistNick ? killMeta.assistNick : 'Đồng Đội';
+    const assistReward = killMeta ? Math.max(0, Math.round(Number(killMeta.assistReward) || 0)) : 0;
+
     if (isMine) {
         const coinCount = isBoss ? 30 : (isSpecial ? 10 : (fish.tier === 'large' ? 6 : 3));
-        const baseVal = Math.floor(fish.reward / coinCount);
-        const remainder = fish.reward - baseVal * coinCount;
-
-        for (let c = 0; c < coinCount; c++) {
-            const coinValue = baseVal + (c === 0 ? remainder : 0);
-            spawnFlyingCoin(
-                fish.x + (Math.random() - 0.5) * fish.size,
-                fish.y + (Math.random() - 0.5) * fish.size,
-                coinValue,
-                c * 2
-            );
-        }
-
+        spawnRewardCoinsToPlayerBox(fish.x, fish.y, fish.size, fish.reward, coinCount);
         addOceanExp(fish.exp || 15);
 
         if (isBoss) {
             sound.playBossJackpot();
             triggerBossJackpot(fish);
+            if (assistReward > 0 && assistCid) {
+                spawnTeammateVisualCoins(fish.x, fish.y, findSeatByUserId(assistCid), 10);
+                bossWarningBanner = {
+                    alpha: 1.25,
+                    text: `👑 BẠN KẾT LIỄU ${fish.name} (+${fish.rewardFormatted} XU)!`,
+                    subtext: `PHỤ TRỢ SÁT THƯƠNG (15%): ${assistNick.toUpperCase()} NHẬN +${fmtArcadeCoin(assistReward)} XU`,
+                    color: '#facc15'
+                };
+            }
         } else {
             addFloatingText(
                 fish.x,
@@ -1894,14 +2049,41 @@ function onFishDefeated(fish, killerId = getMyUserId(), killerNick = getMyNickna
     } else {
         const killerSeat = findSeatByUserId(killerId);
         spawnTeammateVisualCoins(fish.x, fish.y, killerSeat, isBoss ? 16 : (isSpecial ? 7 : 3));
+
         if (isBoss) {
             sound.playBossJackpot();
-            bossWarningBanner = {
-                alpha: 1.2,
-                text: `👑 ${(killerNick || 'ĐỒNG ĐỘI').toUpperCase()} KẾT LIỄU ${fish.name}!`,
-                subtext: `NHẬN TRỌN +${fish.rewardFormatted || fish.reward} XU NỔ HŨ ĐẠI BOSS!`,
-                color: '#facc15'
-            };
+            if (assistReward > 0 && assistCid === myCid) {
+                // Server đã cộng trực tiếp +assistReward vào tài khoản người gây sát thương cao nhất trên DB
+                serverVerifiedCoins = clampCoinValue(serverVerifiedCoins + assistReward);
+                spawnRewardCoinsToPlayerBox(fish.x, fish.y, fish.size * 0.85, assistReward, 14);
+                recomputeDisplayedWalletScore(false);
+                addOceanExp(Math.round((fish.exp || 120) * 0.35));
+                addFloatingText(
+                    fish.x,
+                    fish.y - 24,
+                    `🛡️ PHỤ TRỢ BOSS +${fmtArcadeCoin(assistReward)} XU!`,
+                    '#4ade80',
+                    1.2
+                );
+                bossWarningBanner = {
+                    alpha: 1.3,
+                    text: `👑 ${(killerNick || 'ĐỒNG ĐỘI').toUpperCase()} KẾT LIỄU ${fish.name} (+${fish.rewardFormatted} XU)!`,
+                    subtext: `🛡️ THƯỞNG PHỤ TRỢ SÁT THƯƠNG BOSS (15%): BẠN NHẬN +${fmtArcadeCoin(assistReward)} XU!`,
+                    color: '#4ade80'
+                };
+            } else {
+                if (assistReward > 0 && assistCid) {
+                    spawnTeammateVisualCoins(fish.x, fish.y, findSeatByUserId(assistCid), 9);
+                }
+                bossWarningBanner = {
+                    alpha: 1.2,
+                    text: `👑 ${(killerNick || 'ĐỒNG ĐỘI').toUpperCase()} KẾT LIỄU ${fish.name}!`,
+                    subtext: assistReward > 0
+                        ? `KẾT LIỄU +${fish.rewardFormatted} XU • PHỤ TRỢ ${assistNick.toUpperCase()} +${fmtArcadeCoin(assistReward)} XU!`
+                        : `NHẬN TRỌN +${fish.rewardFormatted || fish.reward} XU NỔ HŨ ĐẠI BOSS!`,
+                    color: '#facc15'
+                };
+            }
         } else {
             addFloatingText(
                 fish.x,
@@ -2145,10 +2327,6 @@ function drawAndUpdateLasers(dtMs) {
                     const perpDist = Math.abs(-dx * sinA + dy * cosA);
                     if (perpDist < f.size * 0.9 + curW * 0.6) {
                         f.hitFlash = 4;
-                        if (!lz.isRemoteVisual) {
-                            const lzDmg = LASER_TICK_DAMAGE + (f.tier === 'boss' ? f.maxHp * 0.012 : 0);
-                            dealLocalOrHostDamage(f, lzDmg, lz.ownerId, lz.ownerNick);
-                        }
                     }
                 }
             }
@@ -2896,6 +3074,9 @@ function gameLoop(perfNow) {
             b.bounces++;
             if (!b.isRemoteVisual) sound.playBounce();
             if (b.bounces > b.maxBounces) {
+                if (!b.isRemoteVisual) {
+                    reportLocalBulletToServer(b, []);
+                }
                 bullets.splice(i, 1);
                 continue;
             }
@@ -2938,24 +3119,34 @@ function gameLoop(perfNow) {
                             rotation: Math.random() * Math.PI
                         });
 
+                        const netFishes = [f];
                         for (let k = fishes.length - 1; k >= 0; k--) {
                             const target = fishes[k];
-                            if (target.isDead) continue;
+                            if (target.isDead || target === f) continue;
                             const tdx = b.x - target.x;
                             const tdy = b.y - target.y;
                             const aoeR = b.netRadius + target.size * 0.55;
                             if (tdx * tdx + tdy * tdy <= aoeR * aoeR) {
                                 target.hitFlash = 5;
-                                if (!b.isRemoteVisual) {
-                                    const effectiveArmor = Math.min(0.82, (target.armor || 0) + rapidFireArmorBuff);
-                                    const isIced = target.frozenUntilMs > roomNowMs;
-                                    const armorFactor = isIced
-                                        ? (1 - rapidFireArmorBuff * 0.5)
-                                        : (1 - effectiveArmor);
-                                    const dmg = b.power * armorFactor * (isIced ? 1.25 : 1.0);
-                                    dealLocalOrHostDamage(target, dmg, b.ownerId, b.ownerNick);
+                                if (netFishes.length < 4) {
+                                    netFishes.push(target);
                                 }
                             }
+                        }
+                        f.hitFlash = 5;
+
+                        if (!b.isRemoteVisual) {
+                            const bulletCost = b.wagerCost || b.power;
+                            const serverTargets = [];
+                            const totalHit = netFishes.length;
+                            for (let tIdx = 0; tIdx < totalHit; tIdx++) {
+                                const tf = netFishes[tIdx];
+                                const entry = buildServerTargetEntry(tf);
+                                if (entry) serverTargets.push(entry);
+                                const weight = totalHit === 1 ? 1.0 : (tIdx === 0 ? 0.68 : 0.32 / (totalHit - 1));
+                                applyVisualDamagePreview(tf, bulletCost * weight);
+                            }
+                            reportLocalBulletToServer(b, serverTargets);
                         }
                     }
                     break;
@@ -2967,8 +3158,6 @@ function gameLoop(perfNow) {
             bullets.splice(i, 1);
         }
     }
-
-    sweepDeadFishes();
 
     for (let i = nets.length - 1; i >= 0; i--) {
         const n = nets[i];
@@ -3050,7 +3239,7 @@ function gameLoop(perfNow) {
 
         if (fc.t >= 1) {
             pendingScore = Math.max(0, pendingScore - fc.value);
-            saveWalletToStorage(score + fc.value, true, 'game', fc.value);
+            recomputeDisplayedWalletScore(true);
             coinBoxPulse = 1.0;
             sound.playCoinCollect();
             flyingCoins.splice(i, 1);
@@ -3160,8 +3349,10 @@ function applyRemoteWorldSnapshot(snap, snapTimestampMs = 0) {
             existing.baseY = pkt.by;
             existing.dir = pkt.d;
             existing.speed = pkt.sp || existing.speed;
-            existing.hp = pkt.hp;
             existing.maxHp = pkt.mhp || existing.maxHp;
+            if (typeof pkt.hp === 'number' && isFinite(pkt.hp)) {
+                existing.hp = Math.max(1, Math.min(existing.hp, pkt.hp));
+            }
             existing.turnsRemaining = pkt.tr || 0;
             existing.frozenUntilMs = (Number(pkt.fm) || 0) > 0 ? (nowMs + Number(pkt.fm)) : 0;
         } else {
@@ -3240,6 +3431,7 @@ async function bindMultiplayerRoomUI(profile) {
             if (fishes.length === 0) seedInitialOceanForHost();
         },
         onRoomResetWorld: () => {
+            settleAllMidAirLocalBullets();
             fishes.length = 0;
             bullets.length = 0;
             activeLasers.length = 0;
@@ -3255,6 +3447,37 @@ async function bindMultiplayerRoomUI(profile) {
         onRemoteFishSpawn: (pkt) => spawnFishFromNetwork(pkt, false),
         onHostApplyRemoteHits: (pkt) => applyRemoteHitsOnHost(pkt),
         onRemoteFishKill: (pkt) => handleRemoteFishKill(pkt),
+        onRemoteServerKills: (kills) => processServerKillsList(kills),
+        onRemoteServerHpSync: (hpList) => applyServerHpSync(hpList),
+        onServerCombatResolved: (data, localWagerSum) => {
+            inFlightWagerCoins = Math.max(0, inFlightWagerCoins - (Number(localWagerSum) || 0));
+            if (data && typeof data.coins !== 'undefined' && data.coins !== null) {
+                serverVerifiedCoins = clampCoinValue(data.coins);
+                deferredRealtimeCoins = null;
+            }
+            if (data && typeof data.laser_qty === 'number') {
+                skillInventory.laser = Math.max(0, Math.round(data.laser_qty));
+            }
+            if (data && Array.isArray(data.hp_sync)) {
+                applyServerHpSync(data.hp_sync);
+            }
+            if (data && Array.isArray(data.kills)) {
+                processServerKillsList(data.kills);
+            }
+            recomputeDisplayedWalletScore(true);
+        },
+        onServerCombatError: (_err, localWagerSum) => {
+            inFlightWagerCoins = Math.max(0, inFlightWagerCoins - (Number(localWagerSum) || 0));
+            recomputeDisplayedWalletScore(true);
+            if (window.ArcadeDB) {
+                window.ArcadeDB.loadProfile().then((p) => {
+                    if (p) {
+                        serverVerifiedCoins = clampCoinValue(p.coins);
+                        recomputeDisplayedWalletScore(true);
+                    }
+                }).catch(() => {});
+            }
+        },
         onRemoteShot: (pkt, peer) => {
             let locked = null;
             if (pkt.el && pkt.tf) {
@@ -3384,8 +3607,8 @@ async function bindMultiplayerRoomUI(profile) {
 }
 
 window.onload = async function () {
-    score = loadWalletFromStorage();
-    updateFormattedScore();
+    serverVerifiedCoins = loadWalletFromStorage();
+    recomputeDisplayedWalletScore(false);
     updateLayout();
     lastFramePerfNow = performance.now();
     requestAnimationFrame(gameLoop);
@@ -3393,17 +3616,21 @@ window.onload = async function () {
     if (window.ArcadeDB) {
         const profile = await window.ArcadeDB.requireAuth('index.html');
         if (!profile) return;
-        score = window.ArcadeCoins ? window.ArcadeCoins.clamp(profile.coins) : Math.max(0, Math.round(Number(profile.coins) || 0));
-        updateFormattedScore();
+        serverVerifiedCoins = clampCoinValue(profile.coins);
+        recomputeDisplayedWalletScore(true);
         syncSkillInventoryFromProfile(profile, false);
         initFishSpawners();
         await bindMultiplayerRoomUI(profile);
 
         window.ArcadeDB.subscribeProfile((p, src) => {
             if (src === 'realtime') {
-                score = window.ArcadeCoins ? window.ArcadeCoins.clamp(p.coins) : Math.max(0, Math.round(Number(p.coins) || 0));
-                updateFormattedScore();
-                coinBoxPulse = 1.0;
+                if (inFlightWagerCoins <= 0) {
+                    serverVerifiedCoins = clampCoinValue(p.coins);
+                    recomputeDisplayedWalletScore(true);
+                    coinBoxPulse = 1.0;
+                } else {
+                    deferredRealtimeCoins = clampCoinValue(p.coins);
+                }
                 syncSkillInventoryFromProfile(p, true);
             } else if (src === 'skill' || src === 'load') {
                 syncSkillInventoryFromProfile(p, false);
