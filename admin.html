@@ -403,6 +403,40 @@
             border-color: #facc15;
         }
 
+        .coin-input-row {
+            display: flex;
+            gap: 6px;
+            align-items: stretch;
+        }
+
+        .coin-input-row .num-input {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .unit-select {
+            width: 72px;
+            flex-shrink: 0;
+            background: #172554;
+            border: 1.5px solid rgba(250, 204, 21, 0.55);
+            border-radius: 10px;
+            padding: 6px 6px;
+            color: #fde047;
+            font-family: 'Orbitron', monospace;
+            font-size: 12.5px;
+            font-weight: 900;
+            outline: none;
+            cursor: pointer;
+        }
+
+        .coin-preview {
+            font-size: 11px;
+            font-weight: 800;
+            color: #34d399;
+            min-height: 16px;
+            line-height: 1.3;
+        }
+
         .quick-chips {
             display: flex;
             flex-wrap: wrap;
@@ -456,7 +490,7 @@
             display: none !important;
         }
     </style>
-    <link rel="stylesheet" href="mobile.css">
+    <link rel="stylesheet" href="mobile.css?v=11">
 </head>
 <body>
     <div id="gameStage" data-pc-width="1020" data-pc-height="540" class="arcade-ui-stage admin-stage">
@@ -543,14 +577,31 @@
                 <form id="editPlayerForm">
                     <div class="edit-grid">
                         <div class="edit-box">
-                            <label for="editCoinsInput">💰 Số Xu hiện có</label>
-                            <input id="editCoinsInput" class="num-input" type="number" min="0" step="1" required>
+                            <label for="editCoinsInput">💰 Số Xu hiện có (gõ số hoặc 50M, 2.5B, 10T...)</label>
+                            <div class="coin-input-row">
+                                <input id="editCoinsInput" class="num-input" type="text" inputmode="decimal" autocomplete="off" placeholder="VD: 50M, 2.5B..." required>
+                                <select id="editCoinsUnit" class="unit-select" aria-label="Đơn vị xu">
+                                    <option value="">XU</option>
+                                    <option value="K">K</option>
+                                    <option value="M">M</option>
+                                    <option value="B">B</option>
+                                    <option value="T">T</option>
+                                    <option value="Qa">Qa</option>
+                                    <option value="Qi">Qi</option>
+                                    <option value="Sx">Sx</option>
+                                    <option value="Sp">Sp</option>
+                                    <option value="Oc">Oc</option>
+                                </select>
+                            </div>
+                            <div id="editCoinsPreview" class="coin-preview">= 0 XU</div>
                             <div class="quick-chips">
-                                <button type="button" class="chip-btn" data-target="editCoinsInput" data-delta="10000">+10K</button>
-                                <button type="button" class="chip-btn" data-target="editCoinsInput" data-delta="50000">+50K</button>
-                                <button type="button" class="chip-btn" data-target="editCoinsInput" data-delta="100000">+100K</button>
-                                <button type="button" class="chip-btn" data-target="editCoinsInput" data-delta="1000000">+1M</button>
-                                <button type="button" class="chip-btn is-neg" data-target="editCoinsInput" data-delta="-10000">-10K</button>
+                                <button type="button" class="chip-btn coin-chip" data-coin-target="editCoinsInput" data-unit-target="editCoinsUnit" data-delta="10000">+10K</button>
+                                <button type="button" class="chip-btn coin-chip" data-coin-target="editCoinsInput" data-unit-target="editCoinsUnit" data-delta="100000">+100K</button>
+                                <button type="button" class="chip-btn coin-chip" data-coin-target="editCoinsInput" data-unit-target="editCoinsUnit" data-delta="1000000">+1M</button>
+                                <button type="button" class="chip-btn coin-chip" data-coin-target="editCoinsInput" data-unit-target="editCoinsUnit" data-delta="100000000">+100M</button>
+                                <button type="button" class="chip-btn coin-chip" data-coin-target="editCoinsInput" data-unit-target="editCoinsUnit" data-delta="1000000000">+1B</button>
+                                <button type="button" class="chip-btn coin-chip" data-coin-target="editCoinsInput" data-unit-target="editCoinsUnit" data-delta="1000000000000">+1T</button>
+                                <button type="button" class="chip-btn is-neg coin-chip" data-coin-target="editCoinsInput" data-unit-target="editCoinsUnit" data-delta="-1000000">-1M</button>
                             </div>
                         </div>
 
@@ -610,20 +661,57 @@
                 <form id="bulkGiftForm">
                     <div class="edit-grid">
                         <div class="edit-box">
-                            <label for="bulkCoinsInput">💰 Cộng thêm Xu</label>
-                            <input id="bulkCoinsInput" class="num-input" type="number" min="0" value="0" required>
+                            <label for="bulkCoinsInput">💰 Cộng thêm Xu (gõ số hoặc 10M, 5B, 1T...)</label>
+                            <div class="coin-input-row">
+                                <input id="bulkCoinsInput" class="num-input" type="text" inputmode="decimal" autocomplete="off" value="0" placeholder="VD: 10M, 5B..." required>
+                                <select id="bulkCoinsUnit" class="unit-select" aria-label="Đơn vị xu tặng">
+                                    <option value="">XU</option>
+                                    <option value="K">K</option>
+                                    <option value="M">M</option>
+                                    <option value="B">B</option>
+                                    <option value="T">T</option>
+                                    <option value="Qa">Qa</option>
+                                    <option value="Qi">Qi</option>
+                                    <option value="Sx">Sx</option>
+                                    <option value="Sp">Sp</option>
+                                    <option value="Oc">Oc</option>
+                                </select>
+                            </div>
+                            <div id="bulkCoinsPreview" class="coin-preview">= 0 XU</div>
+                            <div class="quick-chips">
+                                <button type="button" class="chip-btn coin-chip" data-coin-target="bulkCoinsInput" data-unit-target="bulkCoinsUnit" data-delta="10000">+10K</button>
+                                <button type="button" class="chip-btn coin-chip" data-coin-target="bulkCoinsInput" data-unit-target="bulkCoinsUnit" data-delta="1000000">+1M</button>
+                                <button type="button" class="chip-btn coin-chip" data-coin-target="bulkCoinsInput" data-unit-target="bulkCoinsUnit" data-delta="100000000">+100M</button>
+                                <button type="button" class="chip-btn coin-chip" data-coin-target="bulkCoinsInput" data-unit-target="bulkCoinsUnit" data-delta="1000000000">+1B</button>
+                                <button type="button" class="chip-btn coin-chip" data-coin-target="bulkCoinsInput" data-unit-target="bulkCoinsUnit" data-delta="1000000000000">+1T</button>
+                            </div>
                         </div>
                         <div class="edit-box">
                             <label for="bulkFreezeInput">❄️ Cộng thêm Đóng Băng</label>
                             <input id="bulkFreezeInput" class="num-input" type="number" min="0" value="0" required>
+                            <div class="quick-chips">
+                                <button type="button" class="chip-btn" data-target="bulkFreezeInput" data-delta="1">+1</button>
+                                <button type="button" class="chip-btn" data-target="bulkFreezeInput" data-delta="5">+5</button>
+                                <button type="button" class="chip-btn" data-target="bulkFreezeInput" data-delta="10">+10</button>
+                            </div>
                         </div>
                         <div class="edit-box">
                             <label for="bulkLaserInput">🔴 Cộng thêm Laze</label>
                             <input id="bulkLaserInput" class="num-input" type="number" min="0" value="0" required>
+                            <div class="quick-chips">
+                                <button type="button" class="chip-btn" data-target="bulkLaserInput" data-delta="1">+1</button>
+                                <button type="button" class="chip-btn" data-target="bulkLaserInput" data-delta="5">+5</button>
+                                <button type="button" class="chip-btn" data-target="bulkLaserInput" data-delta="10">+10</button>
+                            </div>
                         </div>
                         <div class="edit-box">
                             <label for="bulkElectricInput">⚡ Cộng thêm Đạn Điện</label>
                             <input id="bulkElectricInput" class="num-input" type="number" min="0" value="0" required>
+                            <div class="quick-chips">
+                                <button type="button" class="chip-btn" data-target="bulkElectricInput" data-delta="1">+1</button>
+                                <button type="button" class="chip-btn" data-target="bulkElectricInput" data-delta="5">+5</button>
+                                <button type="button" class="chip-btn" data-target="bulkElectricInput" data-delta="10">+10</button>
+                            </div>
                         </div>
                     </div>
 
@@ -639,8 +727,8 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-    <script src="mobile.js"></script>
-    <script src="supabase-client.js"></script>
+    <script src="mobile.js?v=11"></script>
+    <script src="supabase-client.js?v=11"></script>
     <script>
         (() => {
             'use strict';
@@ -674,19 +762,36 @@
                     .replace(/"/g, '&quot;');
             }
 
+            const fmtCoin = (v) => window.ArcadeCoins ? window.ArcadeCoins.format(v) : (Number(v) || 0).toLocaleString('vi-VN');
+            const fmtExact = (v) => window.ArcadeCoins ? window.ArcadeCoins.formatExact(v) : (Number(v) || 0).toLocaleString('vi-VN');
+            const parseCoin = (raw, unit = '') => window.ArcadeCoins ? window.ArcadeCoins.parse(raw, unit) : Math.max(0, Math.round(Number(raw) || 0));
+            const describeCoin = (v) => window.ArcadeCoins ? window.ArcadeCoins.describe(v) : `${fmtCoin(v)} XU`;
+
+            function syncCoinInputPreview(inputId, unitId, previewId) {
+                const inp = document.getElementById(inputId);
+                const sel = document.getElementById(unitId);
+                const prev = document.getElementById(previewId);
+                if (!inp || !sel || !prev) return 0;
+                const val = parseCoin(inp.value, sel.value);
+                prev.textContent = `= ${describeCoin(val)}`;
+                return val;
+            }
+
             function renderStats() {
                 let totalCoins = 0;
                 let totalFreeze = 0;
                 let totalLaser = 0;
                 let totalElec = 0;
                 for (const p of players) {
-                    totalCoins += Number(p.coins) || 0;
+                    totalCoins += window.ArcadeCoins ? window.ArcadeCoins.clamp(p.coins) : (Number(p.coins) || 0);
                     totalFreeze += Number(p.freeze_qty) || 0;
                     totalLaser += Number(p.laser_qty) || 0;
                     totalElec += Number(p.electric_qty) || 0;
                 }
                 document.getElementById('statTotalUsers').textContent = players.length.toLocaleString('vi-VN');
-                document.getElementById('statTotalCoins').textContent = totalCoins.toLocaleString('vi-VN');
+                const totalEl = document.getElementById('statTotalCoins');
+                totalEl.textContent = fmtCoin(totalCoins);
+                totalEl.title = `${fmtExact(totalCoins)} XU`;
                 document.getElementById('statTotalSkills').textContent = `${totalFreeze} / ${totalLaser} / ${totalElec}`;
             }
 
@@ -717,7 +822,7 @@
                                 <span class="role-chip ${isAdm ? 'role-admin' : 'role-user'}">${isAdm ? 'ADMIN' : 'USER'}</span>
                             </td>
                             <td>
-                                <span class="coin-num led-font">${(Number(p.coins) || 0).toLocaleString('vi-VN')}</span>
+                                <span class="coin-num led-font" title="${escapeHtml(fmtExact(p.coins))} XU">${escapeHtml(fmtCoin(p.coins))}</span>
                             </td>
                             <td><span class="qty-pill qty-freeze">❄️ ${Number(p.freeze_qty) || 0}</span></td>
                             <td><span class="qty-pill qty-laser">🔴 ${Number(p.laser_qty) || 0}</span></td>
@@ -743,7 +848,7 @@
                 }
                 players = (data || []).map((p) => ({
                     ...p,
-                    coins: Number(p.coins) || 0,
+                    coins: window.ArcadeCoins ? window.ArcadeCoins.clamp(p.coins) : (Number(p.coins) || 0),
                     freeze_qty: Number(p.freeze_qty) || 0,
                     laser_qty: Number(p.laser_qty) || 0,
                     electric_qty: Number(p.electric_qty) || 0
@@ -757,8 +862,10 @@
                 if (!target) return;
                 editingPlayerId = target.id;
                 document.getElementById('editModalTitle').textContent = `Cộng / Sửa: ${target.nickname}`;
-                document.getElementById('editModalSub').textContent = `${target.email || target.id} • Quyền: ${target.role.toUpperCase()}`;
-                document.getElementById('editCoinsInput').value = target.coins;
+                document.getElementById('editModalSub').textContent = `${target.email || target.id} • Hiện có: ${fmtCoin(target.coins)} XU`;
+                document.getElementById('editCoinsInput').value = target.coins >= 10000 ? fmtCoin(target.coins) : String(target.coins);
+                document.getElementById('editCoinsUnit').value = '';
+                syncCoinInputPreview('editCoinsInput', 'editCoinsUnit', 'editCoinsPreview');
                 document.getElementById('editFreezeInput').value = target.freeze_qty;
                 document.getElementById('editLaserInput').value = target.laser_qty;
                 document.getElementById('editElectricInput').value = target.electric_qty;
@@ -776,7 +883,36 @@
                 openEditModal(btn.getAttribute('data-edit-id'));
             });
 
-            document.querySelectorAll('.chip-btn').forEach((btn) => {
+            document.getElementById('editCoinsInput').addEventListener('input', () => {
+                syncCoinInputPreview('editCoinsInput', 'editCoinsUnit', 'editCoinsPreview');
+            });
+            document.getElementById('editCoinsUnit').addEventListener('change', () => {
+                syncCoinInputPreview('editCoinsInput', 'editCoinsUnit', 'editCoinsPreview');
+            });
+            document.getElementById('bulkCoinsInput').addEventListener('input', () => {
+                syncCoinInputPreview('bulkCoinsInput', 'bulkCoinsUnit', 'bulkCoinsPreview');
+            });
+            document.getElementById('bulkCoinsUnit').addEventListener('change', () => {
+                syncCoinInputPreview('bulkCoinsInput', 'bulkCoinsUnit', 'bulkCoinsPreview');
+            });
+
+            document.querySelectorAll('.coin-chip').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const inputId = btn.getAttribute('data-coin-target');
+                    const unitId = btn.getAttribute('data-unit-target');
+                    const input = document.getElementById(inputId);
+                    const unitSel = document.getElementById(unitId);
+                    const delta = Number(btn.getAttribute('data-delta')) || 0;
+                    const current = parseCoin(input.value, unitSel.value);
+                    const nextVal = window.ArcadeCoins ? window.ArcadeCoins.clamp(current + delta) : Math.max(0, current + delta);
+                    unitSel.value = '';
+                    input.value = nextVal >= 10000 ? fmtCoin(nextVal) : String(nextVal);
+                    const previewId = inputId === 'editCoinsInput' ? 'editCoinsPreview' : 'bulkCoinsPreview';
+                    syncCoinInputPreview(inputId, unitId, previewId);
+                });
+            });
+
+            document.querySelectorAll('.chip-btn:not(.coin-chip)').forEach((btn) => {
                 btn.addEventListener('click', () => {
                     const input = document.getElementById(btn.getAttribute('data-target'));
                     const delta = parseInt(btn.getAttribute('data-delta'), 10) || 0;
@@ -798,19 +934,16 @@
                 saveBtn.disabled = true;
                 saveBtn.textContent = '⏳ Đang lưu...';
                 try {
-                    const coins = Math.max(0, Math.round(Number(document.getElementById('editCoinsInput').value) || 0));
+                    const coins = parseCoin(
+                        document.getElementById('editCoinsInput').value,
+                        document.getElementById('editCoinsUnit').value
+                    );
                     const freeze_qty = Math.max(0, Math.round(Number(document.getElementById('editFreezeInput').value) || 0));
                     const laser_qty = Math.max(0, Math.round(Number(document.getElementById('editLaserInput').value) || 0));
                     const electric_qty = Math.max(0, Math.round(Number(document.getElementById('editElectricInput').value) || 0));
 
-                    const sb = window.ArcadeDB.getClient();
-                    const { error } = await sb
-                        .from('players')
-                        .update({ coins, freeze_qty, laser_qty, electric_qty })
-                        .eq('id', editingPlayerId);
-
-                    if (error) throw error;
-                    showToast('✅ Đã cập nhật Xu & Vật phẩm thành công!');
+                    await window.ArcadeDB.adminAdjustPlayer(editingPlayerId, 'set', coins, freeze_qty, laser_qty, electric_qty);
+                    showToast(`✅ Đã cập nhật thành ${fmtCoin(coins)} XU & Vật phẩm thành công!`);
                     closeEditModal();
                     await fetchPlayers();
                 } catch (err) {
@@ -824,7 +957,9 @@
             // Bulk gift modal
             const closeBulk = () => bulkModal.classList.remove('is-open');
             document.getElementById('openBulkModalBtn').addEventListener('click', () => {
-                document.getElementById('bulkCoinsInput').value = 0;
+                document.getElementById('bulkCoinsInput').value = '0';
+                document.getElementById('bulkCoinsUnit').value = '';
+                syncCoinInputPreview('bulkCoinsInput', 'bulkCoinsUnit', 'bulkCoinsPreview');
                 document.getElementById('bulkFreezeInput').value = 0;
                 document.getElementById('bulkLaserInput').value = 0;
                 document.getElementById('bulkElectricInput').value = 0;
@@ -838,7 +973,10 @@
 
             document.getElementById('bulkGiftForm').addEventListener('submit', async (e) => {
                 e.preventDefault();
-                const addCoins = Math.max(0, Math.round(Number(document.getElementById('bulkCoinsInput').value) || 0));
+                const addCoins = parseCoin(
+                    document.getElementById('bulkCoinsInput').value,
+                    document.getElementById('bulkCoinsUnit').value
+                );
                 const addFreeze = Math.max(0, Math.round(Number(document.getElementById('bulkFreezeInput').value) || 0));
                 const addLaser = Math.max(0, Math.round(Number(document.getElementById('bulkLaserInput').value) || 0));
                 const addElec = Math.max(0, Math.round(Number(document.getElementById('bulkElectricInput').value) || 0));
@@ -851,20 +989,9 @@
                 btn.disabled = true;
                 btn.textContent = '⏳ Đang phát quà...';
                 try {
-                    const sb = window.ArcadeDB.getClient();
-                    for (const p of players) {
-                        const { error } = await sb
-                            .from('players')
-                            .update({
-                                coins: (Number(p.coins) || 0) + addCoins,
-                                freeze_qty: (Number(p.freeze_qty) || 0) + addFreeze,
-                                laser_qty: (Number(p.laser_qty) || 0) + addLaser,
-                                electric_qty: (Number(p.electric_qty) || 0) + addElec
-                            })
-                            .eq('id', p.id);
-                        if (error) throw error;
-                    }
-                    showToast(`🎁 Đã phát quà thành công cho ${players.length} tài khoản!`);
+                    const updatedCount = await window.ArcadeDB.adminGiftAll(addCoins, addFreeze, addLaser, addElec);
+                    const giftSummary = addCoins > 0 ? `+${fmtCoin(addCoins)} XU ` : '';
+                    showToast(`🎁 Đã phát quà ${giftSummary}cho ${updatedCount || players.length} tài khoản!`);
                     closeBulk();
                     await fetchPlayers();
                 } catch (err) {

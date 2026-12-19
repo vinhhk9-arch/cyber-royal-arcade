@@ -257,6 +257,12 @@ const MAX_TOTAL_FISH = 32;
 const SPAWN_FISH_INTERVAL_MS = 700;
 const SPAWN_BOSS_INTERVAL_MS = 11000;
 
+function formatFishReward(val) {
+    return window.ArcadeCoins
+        ? window.ArcadeCoins.format(val, { compactFrom: 10000 })
+        : Math.round(Number(val) || 0).toLocaleString('vi-VN');
+}
+
 function countActiveBosses() {
     let count = 0;
     for (let i = 0; i < fishes.length; i++) {
@@ -311,7 +317,7 @@ function spawnFishFromNetwork(pkt, silentBossBanner = false, snapTimestampMs = 0
 
     if (pkt.boss === 1) {
         const chosen = BOSS_CATALOG[(pkt.idx || 0) % BOSS_CATALOG.length];
-        const formattedReward = (pkt.rw || chosen.reward).toLocaleString('vi-VN');
+        const formattedReward = formatFishReward(pkt.rw || chosen.reward);
         const bossObj = {
             fid: pkt.fid,
             catIdx: pkt.idx || 0,
@@ -377,7 +383,7 @@ function spawnFishFromNetwork(pkt, silentBossBanner = false, snapTimestampMs = 0
         maxHp: pkt.mhp,
         armor: chosen.armor || 0.1,
         reward: scaledReward,
-        rewardFormatted: scaledReward.toLocaleString('vi-VN'),
+        rewardFormatted: formatFishReward(scaledReward),
         specialTag: chosen.tier === 'special' ? `★ ${chosen.name.toUpperCase()} ★` : '',
         exp: pkt.exp || chosen.exp,
         primary: chosen.primary,
@@ -412,7 +418,7 @@ function reconstructFishStubFromKillPacket(pkt) {
             y: typeof pkt.y === 'number' ? pkt.y : WORLD_H / 2,
             size: chosen.size,
             reward: rw,
-            rewardFormatted: rw.toLocaleString('vi-VN'),
+            rewardFormatted: formatFishReward(rw),
             exp: pkt.exp || chosen.exp,
             primary: chosen.primary
         };
@@ -428,7 +434,7 @@ function reconstructFishStubFromKillPacket(pkt) {
         y: typeof pkt.y === 'number' ? pkt.y : WORLD_H / 2,
         size: chosen.size,
         reward: rw,
-        rewardFormatted: rw.toLocaleString('vi-VN'),
+        rewardFormatted: formatFishReward(rw),
         exp: pkt.exp || chosen.exp,
         primary: chosen.primary
     };
@@ -483,7 +489,7 @@ function spawnRegularOrLargeFish(spreadAcrossScreen = false) {
         maxHp: scaledHp,
         armor: chosen.armor || 0.1,
         reward: scaledReward,
-        rewardFormatted: scaledReward.toLocaleString('vi-VN'),
+        rewardFormatted: formatFishReward(scaledReward),
         specialTag: chosen.tier === 'special' ? `★ ${chosen.name.toUpperCase()} ★` : '',
         exp: chosen.exp,
         primary: chosen.primary,
@@ -531,7 +537,7 @@ function spawnBoss(forceSpecificIndex = null, fromHostRequest = false, customSta
     const difficultyScale = 1 + (oceanLevel - 1) * 0.22;
     const scaledHp = Math.round(chosen.hp * difficultyScale);
     const scaledReward = Math.round(chosen.reward * rewardMultiplier);
-    const formattedReward = scaledReward.toLocaleString('vi-VN');
+    const formattedReward = formatFishReward(scaledReward);
     const nowMs = getRoomServerMs();
 
     const newBoss = {

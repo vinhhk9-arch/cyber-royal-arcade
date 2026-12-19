@@ -391,7 +391,7 @@
             cursor: pointer;
         }
     </style>
-    <link rel="stylesheet" href="mobile.css?v=10">
+    <link rel="stylesheet" href="mobile.css?v=11">
 </head>
 <body class="relative w-full min-h-screen text-white">
     <div id="gameStage" data-pc-width="960" data-pc-height="500" class="arcade-ui-stage lobby-bg relative">
@@ -463,8 +463,8 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-    <script src="mobile.js?v=10"></script>
-    <script src="supabase-client.js?v=10"></script>
+    <script src="mobile.js?v=11"></script>
+    <script src="supabase-client.js?v=11"></script>
     <script>
         (() => {
             'use strict';
@@ -486,7 +486,9 @@
                     this.state = {
                         ...this.state,
                         ...profile,
-                        coins: Math.max(0, Math.round(Number(profile.coins) || 0))
+                        coins: window.ArcadeCoins
+                            ? window.ArcadeCoins.clamp(profile.coins)
+                            : Math.max(0, Math.round(Number(profile.coins) || 0))
                     };
                     return this.state;
                 },
@@ -557,7 +559,12 @@
             function renderPlayerHUD() {
                 const isAdmin = PlayerAccountService.state.role === 'admin';
                 nicknameEl.textContent = PlayerAccountService.state.nickname;
-                coinDisplayEl.textContent = PlayerAccountService.state.coins.toLocaleString('vi-VN');
+                coinDisplayEl.textContent = window.ArcadeCoins
+                    ? window.ArcadeCoins.format(PlayerAccountService.state.coins)
+                    : PlayerAccountService.state.coins.toLocaleString('vi-VN');
+                coinDisplayEl.title = window.ArcadeCoins
+                    ? `${window.ArcadeCoins.formatExact(PlayerAccountService.state.coins)} XU`
+                    : '';
                 adminBadgeEl.classList.toggle('is-admin', isAdmin);
                 if (adminPanelBtn) adminPanelBtn.classList.toggle('is-admin', isAdmin);
             }

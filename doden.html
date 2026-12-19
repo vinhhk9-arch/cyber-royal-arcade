@@ -58,7 +58,7 @@
         ::-webkit-scrollbar-track { background: #090414; }
         ::-webkit-scrollbar-thumb { background: #3b0764; border-radius: 4px; }
     </style>
-    <link rel="stylesheet" href="mobile.css">
+    <link rel="stylesheet" href="mobile.css?v=11">
 </head>
 <body class="doden-page relative w-full min-h-screen bg-[#05020a]">
     <div id="gameStage" data-pc-width="1060" data-pc-height="530" class="arcade-ui-stage relative w-full min-h-screen flex flex-col justify-between bg-gradient-to-b from-[#0b0316] via-[#05020a] to-[#020105]">
@@ -277,8 +277,8 @@
 
     </div>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-    <script src="mobile.js"></script>
-    <script src="supabase-client.js"></script>
+    <script src="mobile.js?v=11"></script>
+    <script src="supabase-client.js?v=11"></script>
     <script>
         const WALLET_KEY = 'ARCADE_WALLET_COINS';
         const DEFAULT_WALLET_COINS = 2500;
@@ -313,23 +313,30 @@
         const loseOverlayAmountEl = document.getElementById('loseOverlayAmount');
         const loseTauntTextEl = document.getElementById('loseTauntText');
 
+        const fmtCoin = (v) => window.ArcadeCoins ? window.ArcadeCoins.format(v) : Math.round(Number(v) || 0).toLocaleString('vi-VN');
+        const fmtExact = (v) => window.ArcadeCoins ? window.ArcadeCoins.formatExact(v) : Math.round(Number(v) || 0).toLocaleString('vi-VN');
+
         function loadWallet() {
+            if (window.ArcadeCoins) return window.ArcadeCoins.loadStoredWallet(DEFAULT_WALLET_COINS);
             try {
                 const raw = localStorage.getItem(WALLET_KEY);
-                if (raw === null || isNaN(parseInt(raw, 10))) {
+                if (raw === null || raw.trim() === '' || !isFinite(Number(raw))) {
                     localStorage.setItem(WALLET_KEY, String(DEFAULT_WALLET_COINS));
                     return DEFAULT_WALLET_COINS;
                 }
-                return Math.max(0, parseInt(raw, 10));
+                return Math.max(0, Math.round(Number(raw)));
             } catch (e) {
                 return DEFAULT_WALLET_COINS;
             }
         }
 
         function setLocalWalletDisplay(exactCoins, broadcast = true) {
-            walletCoins = Math.max(0, Math.round(Number(exactCoins) || 0));
+            walletCoins = window.ArcadeCoins
+                ? window.ArcadeCoins.clamp(exactCoins)
+                : Math.max(0, Math.round(Number(exactCoins) || 0));
             try {
-                localStorage.setItem(WALLET_KEY, String(walletCoins));
+                const strVal = window.ArcadeCoins ? window.ArcadeCoins.toDbIntString(walletCoins) : String(walletCoins);
+                localStorage.setItem(WALLET_KEY, strVal);
                 if (broadcast && walletChannel) {
                     walletChannel.postMessage({ type: 'WALLET_UPDATE', coins: walletCoins, source: 'doden' });
                 }
@@ -348,11 +355,13 @@
         }
 
         function updateWalletAndBetUI() {
-            walletCoinsTextEl.textContent = walletCoins.toLocaleString('vi-VN');
+            walletCoinsTextEl.textContent = fmtCoin(walletCoins);
+            walletCoinsTextEl.title = `${fmtExact(walletCoins)} XU`;
             if (walletCoins > 0 && currentBet > walletCoins) currentBet = walletCoins;
             if (walletCoins > 0 && currentBet <= 0) currentBet = Math.min(walletCoins, 500);
 
-            currentBetTextEl.textContent = currentBet.toLocaleString('vi-VN');
+            currentBetTextEl.textContent = fmtCoin(currentBet);
+            currentBetTextEl.title = `${fmtExact(currentBet)} XU`;
 
             const pct = walletCoins > 0 ? Math.round((currentBet / walletCoins) * 100) : 0;
             if (pct >= 100 && walletCoins > 0) {
@@ -363,16 +372,18 @@
                 betPctBadgeEl.className = 'text-xs font-black px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40';
             }
 
-            redPotentialWinEl.textContent = `+${Math.round(currentBet * 2.2).toLocaleString('vi-VN')} XU`;
-            blackPotentialWinEl.textContent = `+${Math.round(currentBet * 2.2).toLocaleString('vi-VN')} XU`;
-            goldPotentialWinEl.textContent = `+${Math.round(currentBet * 10).toLocaleString('vi-VN')} XU`;
+            const redWin = window.ArcadeCoins ? window.ArcadeCoins.clamp(currentBet * 2.2) : Math.round(currentBet * 2.2);
+            const goldWin = window.ArcadeCoins ? window.ArcadeCoins.clamp(currentBet * 10) : Math.round(currentBet * 10);
+            redPotentialWinEl.textContent = `+${fmtCoin(redWin)} XU`;
+            blackPotentialWinEl.textContent = `+${fmtCoin(redWin)} XU`;
+            goldPotentialWinEl.textContent = `+${fmtCoin(goldWin)} XU`;
         }
 
         window.addEventListener('storage', (e) => {
             if (e.key === WALLET_KEY && e.newValue !== null) {
-                const val = parseInt(e.newValue, 10);
-                if (!isNaN(val)) {
-                    walletCoins = Math.max(0, val);
+                const val = Number(e.newValue);
+                if (isFinite(val) && !isNaN(val)) {
+                    walletCoins = window.ArcadeCoins ? window.ArcadeCoins.clamp(val) : Math.max(0, val);
                     updateWalletAndBetUI();
                 }
             }
@@ -381,7 +392,7 @@
         if (walletChannel) {
             walletChannel.onmessage = (e) => {
                 if (e.data && e.data.type === 'WALLET_UPDATE' && typeof e.data.coins === 'number') {
-                    walletCoins = Math.max(0, Math.round(e.data.coins));
+                    walletCoins = window.ArcadeCoins ? window.ArcadeCoins.clamp(e.data.coins) : Math.max(0, Math.round(e.data.coins));
                     updateWalletAndBetUI();
                 }
             };
@@ -677,7 +688,7 @@
             winOverlayTitleEl.textContent = landedType === 'GOLD'
                 ? '👑 NỔ HŨ HOÀNG KIM X10! 👑'
                 : (landedType === 'RED' ? '🔴 HÚP TRỌN CỬA ĐỎ X2.2! 🔴' : '⚫ HÚP TRỌN CỬA ĐEN X2.2! ⚫');
-            winOverlayAmountEl.textContent = `+${winAmount.toLocaleString('vi-VN')} XU`;
+            winOverlayAmountEl.textContent = `+${fmtCoin(winAmount)} XU`;
             winOverlayEl.classList.remove('hidden');
             winOverlayEl.classList.add('flex');
 
@@ -723,7 +734,7 @@
 
         function triggerLoseEffects(betAmount) {
             sound.playLoseSound();
-            loseOverlayAmountEl.textContent = `-${betAmount.toLocaleString('vi-VN')} XU`;
+            loseOverlayAmountEl.textContent = `-${fmtCoin(betAmount)} XU`;
             loseOverlayEl.classList.remove('hidden');
             loseOverlayEl.classList.add('flex');
         }
@@ -862,10 +873,10 @@
 
             if (wasAllIn) {
                 sound.playAllInSiren();
-                resultMainTextEl.textContent = `🔥 ĐÃ ALL-IN ${betAmount.toLocaleString('vi-VN')} XU VÀO CỬA ${selectedGate}! 🔥`;
+                resultMainTextEl.textContent = `🔥 ĐÃ ALL-IN ${fmtCoin(betAmount)} XU VÀO CỬA ${selectedGate}! 🔥`;
                 resultMainTextEl.className = 'text-sm md:text-base font-black text-rose-400';
             } else {
-                resultMainTextEl.textContent = `⚡ ĐANG QUAY PHÁN QUYẾT (${betAmount.toLocaleString('vi-VN')} XU)...`;
+                resultMainTextEl.textContent = `⚡ ĐANG QUAY PHÁN QUYẾT (${fmtCoin(betAmount)} XU)...`;
                 resultMainTextEl.className = 'text-sm md:text-base font-extrabold text-amber-300';
             }
             resultSubTextEl.textContent = 'Vòng quay đang phán quyết...';
@@ -918,7 +929,7 @@
                     consecutiveWins++;
                     consecutiveLosses = 0;
                     const multiplier = outcome.landedType === 'GOLD' ? 10 : 2.2;
-                    const payout = Math.round(betAmount * multiplier);
+                    const payout = window.ArcadeCoins ? window.ArcadeCoins.clamp(betAmount * multiplier) : Math.round(betAmount * multiplier);
 
                     try {
                         await commitServerDelta(payout, 'doden_win');
@@ -930,7 +941,7 @@
                     triggerMassiveWinEffects(payout, outcome.landedType);
 
                     resultPromptBoxEl.className = 'mt-2 w-full max-w-sm bg-gradient-to-r from-amber-900/90 via-yellow-900/90 to-amber-900/90 border-2 border-yellow-300 rounded-xl px-4 py-2.5 text-center shadow-[0_0_30px_rgba(250,204,21,0.6)]';
-                    resultMainTextEl.textContent = `🎉 THẮNG LỚN +${payout.toLocaleString('vi-VN')} XU!`;
+                    resultMainTextEl.textContent = `🎉 THẮNG LỚN +${fmtCoin(payout)} XU!`;
                     resultMainTextEl.className = 'text-sm md:text-base font-black text-yellow-300';
                     resultSubTextEl.textContent = 'Cầu đang rất đỏ, xông lên ngay!';
                 } else {
@@ -940,7 +951,7 @@
                     triggerLoseEffects(betAmount);
 
                     resultPromptBoxEl.className = 'mt-2 w-full max-w-sm bg-slate-950/90 border border-rose-900 rounded-xl px-4 py-2.5 text-center';
-                    resultMainTextEl.textContent = `Trượt ô ${outcome.landedType === 'RED' ? 'ĐỎ' : (outcome.landedType === 'BLACK' ? 'ĐEN' : 'HOÀNG KIM')} (-${betAmount.toLocaleString('vi-VN')} Xu)`;
+                    resultMainTextEl.textContent = `Trượt ô ${outcome.landedType === 'RED' ? 'ĐỎ' : (outcome.landedType === 'BLACK' ? 'ĐEN' : 'HOÀNG KIM')} (-${fmtCoin(betAmount)} Xu)`;
                     resultMainTextEl.className = 'text-sm font-bold text-rose-400';
                     resultSubTextEl.textContent = 'Suýt trúng! Bấm gỡ lại ngay ván sau!';
                 }

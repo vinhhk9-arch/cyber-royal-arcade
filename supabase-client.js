@@ -1,4 +1,4 @@
-/* Cyber Royal Arcade - Shared Supabase Auth, Profile & Realtime Wallet Client */
+/* Cyber Royal Arcade - Shared Supabase Auth, Profile, Realtime Wallet & Coin Unit System (v11) */
 (() => {
     'use strict';
 
@@ -8,6 +8,203 @@
     const WALLET_KEY = 'ARCADE_WALLET_COINS';
     const PROFILE_KEY = 'ARCADE_PLAYER_PROFILE';
 
+    // =========================================================================
+    // HỆ THỐNG ĐƠN VỊ XU CHUẨN GAME BẮN CÁ (K / M / B / T / Qa / Qi / Sx / Sp / Oc)
+    // Giới hạn lưu trữ: tối đa 999 Oc (10^30 - 1), tương thích numeric(36, 0) trên Postgres
+    // =========================================================================
+    const MAX_COINS_STR = '999999999999999999999999999999'; // 999 Oc
+    const MAX_COINS_NUM = 9.99999999999999e29;
+
+    const COIN_TIERS = [
+        { sym: 'Oc', val: 1e27, vi: 'tỷ tỷ tỷ' },
+        { sym: 'Sp', val: 1e24, vi: 'triệu tỷ tỷ' },
+        { sym: 'Sx', val: 1e21, vi: 'nghìn tỷ tỷ' },
+        { sym: 'Qi', val: 1e18, vi: 'tỷ tỷ' },
+        { sym: 'Qa', val: 1e15, vi: 'triệu tỷ' },
+        { sym: 'T',  val: 1e12, vi: 'nghìn tỷ' },
+        { sym: 'B',  val: 1e9,  vi: 'tỷ' },
+        { sym: 'M',  val: 1e6,  vi: 'triệu' },
+        { sym: 'K',  val: 1e3,  vi: 'nghìn' }
+    ];
+
+    const UNIT_MULT_MAP = {
+        '': 1,
+        'xu': 1,
+        'k': 1e3,
+        'nghin': 1e3,
+        'm': 1e6,
+        'tr': 1e6,
+        'trieu': 1e6,
+        'b': 1e9,
+        'ty': 1e9,
+        't': 1e12,
+        'qa': 1e15,
+        'qi': 1e18,
+        'sx': 1e21,
+        'sp': 1e24,
+        'oc': 1e27
+    };
+
+    function clampCoins(val) {
+        if (val === null || val === undefined || val === '') return 0;
+        const n = typeof val === 'bigint' ? Number(val) : Number(val);
+        if (!isFinite(n) || isNaN(n) || n <= 0) return 0;
+        if (n >= MAX_COINS_NUM) return MAX_COINS_NUM;
+        return n >= 1e15 ? Math.floor(n) : Math.round(n);
+    }
+
+    function toDbIntString(val) {
+        if (typeof val === 'bigint') {
+            return val.toString();
+        }
+        const n = Number(val);
+        if (!isFinite(n) || isNaN(n) || n === 0) return '0';
+        const sign = n < 0 ? '-' : '';
+        const abs = Math.abs(n);
+        if (abs >= 1e30) return sign + MAX_COINS_STR;
+        const whole = abs >= 1e15 ? Math.floor(abs) : Math.round(abs);
+        try {
+            return sign + BigInt(whole).toString();
+        } catch (_) {
+            return sign + whole.toFixed(0);
+        }
+    }
+
+    function formatCoins(val, opts = {}) {
+        const raw = Number(val);
+        if (!isFinite(raw) || isNaN(raw)) return '0';
+        const sign = raw < 0 ? '-' : '';
+        const abs = Math.abs(raw);
+        const compactFrom = typeof opts.compactFrom === 'number' ? opts.compactFrom : 10000;
+
+        if (abs < compactFrom) {
+            return sign + Math.round(abs).toLocaleString('vi-VN');
+        }
+
+        for (let i = 0; i < COIN_TIERS.length; i++) {
+            const tier = COIN_TIERS[i];
+            if (abs >= tier.val) {
+                const scaled = abs / tier.val;
+                // Làm tròn xuống 2 chữ số thập phân để không hiển thị quá số dư thật (vd 999.999 -> 999.99K)
+                const floored = Math.floor(scaled * 100 + 1e-9) / 100;
+                const str = floored
+                    .toFixed(2)
+                    .replace(/\.00$/, '')
+                    .replace(/(\.\d)0$/, '$1');
+                return sign + str + tier.sym;
+            }
+        }
+        return sign + Math.round(abs).toLocaleString('vi-VN');
+    }
+
+    function formatExactCoins(val) {
+        const digits = toDbIntString(clampCoins(val));
+        return digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    }
+
+    function describeCoins(val) {
+        const c = clampCoins(val);
+        if (c < 10000) return `${c.toLocaleString('vi-VN')} XU`;
+        for (let i = 0; i < COIN_TIERS.length; i++) {
+            const tier = COIN_TIERS[i];
+            if (c >= tier.val) {
+                const compact = formatCoins(c);
+                return `${compact} XU (~${(Math.floor((c / tier.val) * 100) / 100)} ${tier.vi})`;
+            }
+        }
+        return `${c.toLocaleString('vi-VN')} XU`;
+    }
+
+    function parseCoinInput(rawInput, defaultUnit = '', allowNegative = false) {
+        if (typeof rawInput === 'number') {
+            if (!isFinite(rawInput) || isNaN(rawInput)) return 0;
+            const capped = Math.min(MAX_COINS_NUM, Math.max(allowNegative ? -MAX_COINS_NUM : 0, rawInput));
+            return Math.abs(capped) >= 1e15 ? Math.trunc(capped) : Math.round(capped);
+        }
+
+        let s = String(rawInput || '').trim();
+        if (!s) return 0;
+
+        let sign = 1;
+        if (s.startsWith('-')) {
+            if (allowNegative) sign = -1;
+            s = s.slice(1).trim();
+        } else if (s.startsWith('+')) {
+            s = s.slice(1).trim();
+        }
+
+        // Tách phần chữ đơn vị ở cuối (VD: "50.5M", "2,5B", "100T", "10Qa", "500K")
+        const match = s.match(/^([0-9.,\s]+)\s*([a-zA-Z]*)$/);
+        if (!match) return 0;
+
+        let numPart = match[1].replace(/\s+/g, '');
+        const typedUnit = (match[2] || '').toLowerCase();
+        const effectiveUnit = typedUnit || String(defaultUnit || '').trim().toLowerCase();
+        const mult = UNIT_MULT_MAP[effectiveUnit] || 1;
+
+        // Phân biệt dấu chấm phân tách hàng nghìn (50.000.000) vs dấu thập phân (1.5M / 2,5B)
+        if (mult > 1) {
+            // Có đơn vị K/M/B/T... -> dấu ',' hoặc '.' đơn là dấu thập phân
+            numPart = numPart.replace(/,/g, '.');
+            const dotParts = numPart.split('.');
+            if (dotParts.length > 2) {
+                const dec = dotParts.pop();
+                numPart = dotParts.join('') + '.' + dec;
+            }
+        } else {
+            // Đơn vị Xu nguyên: "50.000.000" hoặc "50,000,000" -> bỏ dấu phân tách hàng nghìn
+            const dots = (numPart.match(/\./g) || []).length;
+            const commas = (numPart.match(/,/g) || []).length;
+            if (dots > 1 || (dots === 1 && /\.\d{3}$/.test(numPart))) {
+                numPart = numPart.replace(/\./g, '');
+            }
+            if (commas > 1 || (commas === 1 && /,\d{3}$/.test(numPart))) {
+                numPart = numPart.replace(/,/g, '');
+            }
+            numPart = numPart.replace(/,/g, '.');
+        }
+
+        const base = Number(numPart);
+        if (!isFinite(base) || isNaN(base) || base < 0) return 0;
+
+        const total = base * mult;
+        const clamped = Math.min(MAX_COINS_NUM, total >= 1e15 ? Math.floor(total) : Math.round(total));
+        return sign * clamped;
+    }
+
+    function loadStoredWallet(defaultCoins = 2500) {
+        try {
+            const raw = localStorage.getItem(WALLET_KEY);
+            if (raw === null || raw.trim() === '') {
+                localStorage.setItem(WALLET_KEY, toDbIntString(defaultCoins));
+                return defaultCoins;
+            }
+            const parsed = Number(raw);
+            if (!isFinite(parsed) || isNaN(parsed)) {
+                return defaultCoins;
+            }
+            return clampCoins(parsed);
+        } catch (_) {
+            return defaultCoins;
+        }
+    }
+
+    window.ArcadeCoins = {
+        MAX_COINS_STR,
+        MAX_COINS_NUM,
+        TIERS: COIN_TIERS,
+        clamp: clampCoins,
+        toDbIntString,
+        format: formatCoins,
+        formatExact: formatExactCoins,
+        describe: describeCoins,
+        parse: parseCoinInput,
+        loadStoredWallet
+    };
+
+    // =========================================================================
+    // SUPABASE AUTH, PROFILE & REALTIME WALLET CLIENT
+    // =========================================================================
     const listeners = new Set();
     let client = null;
     let currentUser = null;
@@ -53,9 +250,9 @@
 
     function persistLocalCache(profile) {
         if (!profile) return;
-        const effectiveCoins = Math.max(0, Math.round((Number(profile.coins) || 0) + pendingDelta));
+        const effectiveCoins = clampCoins(clampCoins(profile.coins) + pendingDelta);
         try {
-            localStorage.setItem(WALLET_KEY, String(effectiveCoins));
+            localStorage.setItem(WALLET_KEY, toDbIntString(effectiveCoins));
             localStorage.setItem(PROFILE_KEY, JSON.stringify({
                 id: profile.id,
                 email: profile.email || '',
@@ -74,7 +271,7 @@
         if (!currentProfile) return;
         const snapshot = {
             ...currentProfile,
-            coins: Math.max(0, Math.round((Number(currentProfile.coins) || 0) + pendingDelta))
+            coins: clampCoins(clampCoins(currentProfile.coins) + pendingDelta)
         };
         listeners.forEach((fn) => {
             try { fn(snapshot, source); } catch (_) {}
@@ -120,7 +317,7 @@
 
         currentProfile = {
             ...data,
-            coins: Number(data.coins) || 0,
+            coins: clampCoins(data.coins),
             freeze_qty: Number(data.freeze_qty) || 0,
             laser_qty: Number(data.laser_qty) || 0,
             electric_qty: Number(data.electric_qty) || 0
@@ -152,7 +349,7 @@
                     currentProfile = {
                         ...currentProfile,
                         ...payload.new,
-                        coins: Number(payload.new.coins) || 0,
+                        coins: clampCoins(payload.new.coins),
                         freeze_qty: Number(payload.new.freeze_qty) || 0,
                         laser_qty: Number(payload.new.laser_qty) || 0,
                         electric_qty: Number(payload.new.electric_qty) || 0
@@ -197,7 +394,7 @@
         if (error) throw error;
         if (data.session && data.user) {
             currentUser = data.user;
-            syncRealtimeToken(sb, data.session);
+            await syncRealtimeToken(sb, data.session);
             await loadProfile();
             startRealtime(data.user.id);
         }
@@ -212,7 +409,7 @@
         });
         if (error) throw error;
         currentUser = data.user;
-        syncRealtimeToken(sb, data.session);
+        await syncRealtimeToken(sb, data.session);
         await loadProfile();
         startRealtime(data.user.id);
         return data;
@@ -248,7 +445,7 @@
         if (error) throw error;
         currentProfile = {
             ...data,
-            coins: Number(data.coins) || 0,
+            coins: clampCoins(data.coins),
             freeze_qty: Number(data.freeze_qty) || 0,
             laser_qty: Number(data.laser_qty) || 0,
             electric_qty: Number(data.electric_qty) || 0
@@ -260,7 +457,6 @@
 
     function isTransientNetworkError(err) {
         const code = String(err?.code || '');
-        // Do NOT infinitely retry permanent Postgres business/permission errors
         if (code === '22023' || code === '42501' || code === 'P0001' || code === 'P0002') {
             return false;
         }
@@ -291,22 +487,21 @@
         flushInFlight = (async () => {
             try {
                 const { data, error } = await sb.rpc('apply_coin_delta', {
-                    p_delta: deltaToSend,
+                    p_delta: toDbIntString(deltaToSend),
                     p_reason: reasonToSend
                 });
                 if (error) throw error;
                 if (currentProfile && typeof data !== 'undefined' && data !== null) {
-                    currentProfile.coins = Math.max(0, Number(data) || 0);
+                    currentProfile.coins = clampCoins(data);
                     persistLocalCache(currentProfile);
                     notifyListeners('flush');
                 }
-                return currentProfile ? currentProfile.coins : Number(data);
+                return currentProfile ? currentProfile.coins : clampCoins(data);
             } catch (err) {
                 console.warn('[ArcadeDB] flushCoinDelta failed:', err);
                 if (isTransientNetworkError(err)) {
                     pendingDelta += deltaToSend;
                 } else {
-                    // Permanent DB rejection -> resync true DB balance so UI never shows fake coins
                     loadProfile().catch(() => {});
                 }
                 return null;
@@ -321,12 +516,8 @@
         return flushInFlight;
     }
 
-    /**
-     * Strictly commits an immediate coin transaction to Postgres and returns the new verified DB balance.
-     * Throws if offline or rejected by DB (used by Đỏ Đen so bets/All-In are 100% committed before spinning).
-     */
     async function commitImmediateDelta(delta, reason = 'game') {
-        const d = Math.round(Number(delta) || 0);
+        const d = Number(delta) || 0;
         await flushCoinDelta();
         if (!currentUser) {
             await getSession();
@@ -334,22 +525,22 @@
         if (!currentUser) {
             throw new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
         }
-        if (d === 0) {
+        if (!isFinite(d) || d === 0) {
             return currentProfile ? currentProfile.coins : 0;
         }
         const sb = getClient();
         const { data, error } = await sb.rpc('apply_coin_delta', {
-            p_delta: d,
+            p_delta: toDbIntString(d),
             p_reason: reason
         });
         if (error) throw error;
-        const verifiedCoins = Math.max(0, Number(data) || 0);
+        const verifiedCoins = clampCoins(data);
         if (currentProfile) {
             currentProfile.coins = verifiedCoins;
             persistLocalCache(currentProfile);
             notifyListeners('commit');
         } else {
-            try { localStorage.setItem(WALLET_KEY, String(verifiedCoins)); } catch (_) {}
+            try { localStorage.setItem(WALLET_KEY, toDbIntString(verifiedCoins)); } catch (_) {}
         }
         return verifiedCoins;
     }
@@ -363,9 +554,9 @@
     }
 
     function queueCoinDelta(delta, reason = 'game', immediate = false) {
-        const d = Math.round(Number(delta) || 0);
-        if (!d) return Promise.resolve(currentProfile ? currentProfile.coins : null);
-        pendingDelta += d;
+        const d = Number(delta) || 0;
+        if (!isFinite(d) || d === 0) return Promise.resolve(currentProfile ? currentProfile.coins : null);
+        pendingDelta += (Math.abs(d) >= 1e15 ? Math.trunc(d) : Math.round(d));
         if (reason === 'free_topup' && pendingDelta > 0 && pendingDelta <= 2000) {
             pendingReason = 'free_topup';
         } else {
@@ -402,6 +593,32 @@
         return data || { consumed: false, remaining: 0 };
     }
 
+    async function adminAdjustPlayer(playerId, mode, coinsVal, freezeQty, laserQty, electricQty) {
+        const sb = getClient();
+        const { data, error } = await sb.rpc('admin_adjust_player_resources', {
+            p_player_id: playerId,
+            p_mode: mode === 'add' ? 'add' : 'set',
+            p_coins: toDbIntString(coinsVal),
+            p_freeze: Math.round(Number(freezeQty) || 0),
+            p_laser: Math.round(Number(laserQty) || 0),
+            p_electric: Math.round(Number(electricQty) || 0)
+        });
+        if (error) throw error;
+        return data;
+    }
+
+    async function adminGiftAll(addCoins, addFreeze, addLaser, addElectric) {
+        const sb = getClient();
+        const { data, error } = await sb.rpc('admin_gift_all_players', {
+            p_add_coins: toDbIntString(Math.max(0, Number(addCoins) || 0)),
+            p_add_freeze: Math.max(0, Math.round(Number(addFreeze) || 0)),
+            p_add_laser: Math.max(0, Math.round(Number(addLaser) || 0)),
+            p_add_electric: Math.max(0, Math.round(Number(addElectric) || 0))
+        });
+        if (error) throw error;
+        return Number(data) || 0;
+    }
+
     function subscribeProfile(callback) {
         if (typeof callback !== 'function') return () => {};
         listeners.add(callback);
@@ -430,11 +647,13 @@
         commitImmediateDelta,
         flushCoinDelta,
         consumeSkillItem,
+        adminAdjustPlayer,
+        adminGiftAll,
         subscribeProfile,
         translateAuthError,
         getProfile: () => (currentProfile ? {
             ...currentProfile,
-            coins: Math.max(0, Math.round((Number(currentProfile.coins) || 0) + pendingDelta))
+            coins: clampCoins(clampCoins(currentProfile.coins) + pendingDelta)
         } : null)
     };
 })();

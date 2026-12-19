@@ -7,7 +7,11 @@
 -- =====================================================================
 
 create schema if not exists private;
-revoke all on schema private from public, anon, authenticated;
+-- ⚠️ KHÔNG ĐƯỢC revoke USAGE schema private khỏi authenticated:
+--    RLS của bảng players gọi private.is_admin(), thiếu USAGE -> admin bị "permission denied for schema private".
+--    Bảo mật dữ liệu phòng được giữ bằng REVOKE ALL trên từng BẢNG bên dưới.
+revoke all on schema private from public, anon;
+grant usage on schema private to authenticated;
 
 create table if not exists private.banca_rooms (
     room_code       text primary key,

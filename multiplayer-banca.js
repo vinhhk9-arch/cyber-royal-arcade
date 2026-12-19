@@ -107,7 +107,8 @@
     }
 
     function getLocalCoins() {
-        return handlers.getLocalCoins ? Math.round(handlers.getLocalCoins()) : (Number(myProfile?.coins) || 0);
+        const raw = handlers.getLocalCoins ? handlers.getLocalCoins() : (myProfile?.coins || 0);
+        return window.ArcadeCoins ? window.ArcadeCoins.clamp(raw) : Math.round(Number(raw) || 0);
     }
 
     function getLocalLevel() {
@@ -698,7 +699,7 @@
             s: mySeat,
             a: Number(angle.toFixed(3)),
             lv: level,
-            c: Math.round(coins)
+            c: window.ArcadeCoins ? window.ArcadeCoins.clamp(coins) : Math.round(coins)
         });
     }
 
@@ -715,7 +716,7 @@
             lv: shotData.level,
             el: shotData.isElectric ? 1 : 0,
             tf: shotData.targetFid || 0,
-            c: Math.round(shotData.coins)
+            c: window.ArcadeCoins ? window.ArcadeCoins.clamp(shotData.coins) : Math.round(shotData.coins)
         });
     }
 

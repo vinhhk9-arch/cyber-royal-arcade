@@ -33,30 +33,42 @@ let score = DEFAULT_WALLET_COINS;
 let formattedScore = '2.500';
 let pendingScore = 0;
 
+function fmtArcadeCoin(val, compactFrom = 10000) {
+    return window.ArcadeCoins
+        ? window.ArcadeCoins.format(val, { compactFrom })
+        : Math.round(Number(val) || 0).toLocaleString('vi-VN');
+}
+
 function updateFormattedScore() {
-    formattedScore = score.toLocaleString('vi-VN');
+    formattedScore = fmtArcadeCoin(score);
 }
 
 function loadWalletFromStorage() {
+    if (window.ArcadeCoins) {
+        return window.ArcadeCoins.loadStoredWallet(DEFAULT_WALLET_COINS);
+    }
     try {
         const raw = localStorage.getItem(WALLET_KEY);
-        if (raw === null || isNaN(parseInt(raw, 10))) {
+        if (raw === null || raw.trim() === '' || !isFinite(Number(raw))) {
             localStorage.setItem(WALLET_KEY, String(DEFAULT_WALLET_COINS));
             return DEFAULT_WALLET_COINS;
         }
-        return Math.max(0, parseInt(raw, 10));
+        return Math.max(0, Math.round(Number(raw)));
     } catch (_) {
         return DEFAULT_WALLET_COINS;
     }
 }
 
-function saveWalletToStorage(newScore, broadcast = true, reason = 'game') {
-    const nextVal = Math.max(0, Math.round(newScore));
-    const delta = nextVal - score;
+function saveWalletToStorage(newScore, broadcast = true, reason = 'game', explicitDelta = null) {
+    const nextVal = window.ArcadeCoins
+        ? window.ArcadeCoins.clamp(newScore)
+        : Math.max(0, Math.round(Number(newScore) || 0));
+    const delta = explicitDelta !== null ? explicitDelta : (nextVal - score);
     score = nextVal;
     updateFormattedScore();
     try {
-        localStorage.setItem(WALLET_KEY, String(score));
+        const storedStr = window.ArcadeCoins ? window.ArcadeCoins.toDbIntString(score) : String(score);
+        localStorage.setItem(WALLET_KEY, storedStr);
         if (broadcast && walletChannel) {
             walletChannel.postMessage({ type: 'WALLET_UPDATE', coins: score, source: 'banca' });
         }
@@ -71,7 +83,7 @@ function flushPendingCoinsToWallet() {
         const added = pendingScore;
         pendingScore = 0;
         flyingCoins.length = 0;
-        saveWalletToStorage(score + added, true, 'game');
+        saveWalletToStorage(score + added, true, 'game', added);
     }
 }
 
@@ -91,9 +103,9 @@ updateFormattedScore();
 
 window.addEventListener('storage', (e) => {
     if (e.key === WALLET_KEY && e.newValue !== null) {
-        const incoming = parseInt(e.newValue, 10);
-        if (!isNaN(incoming)) {
-            score = Math.max(0, incoming);
+        const incoming = Number(e.newValue);
+        if (isFinite(incoming) && !isNaN(incoming)) {
+            score = window.ArcadeCoins ? window.ArcadeCoins.clamp(incoming) : Math.max(0, incoming);
             updateFormattedScore();
             coinBoxPulse = 1.0;
         }
@@ -103,7 +115,7 @@ window.addEventListener('storage', (e) => {
 if (walletChannel) {
     walletChannel.onmessage = (event) => {
         if (event.data && event.data.type === 'WALLET_UPDATE' && typeof event.data.coins === 'number') {
-            score = Math.max(0, Math.round(event.data.coins));
+            score = window.ArcadeCoins ? window.ArcadeCoins.clamp(event.data.coins) : Math.max(0, Math.round(event.data.coins));
             updateFormattedScore();
             coinBoxPulse = 1.0;
         }
@@ -919,7 +931,7 @@ function activateSupportSkill(skillId) {
             costLabel = `DÙNG VẬT PHẨM • CÒN x${skillInventory.freeze}`;
             if (window.ArcadeDB) window.ArcadeDB.consumeSkillItem('freeze');
         } else {
-            saveWalletToStorage(score - cfg.cost, true);
+            saveWalletToStorage(score - cfg.cost, true, 'game', -cfg.cost);
         }
         cfg.lastUsed = now;
         sound.playFreezeSkill();
@@ -970,7 +982,7 @@ function activateSupportSkill(skillId) {
             costLabel = `DÙNG VẬT PHẨM • CÒN x${skillInventory.electric}`;
             if (window.ArcadeDB) window.ArcadeDB.consumeSkillItem('electric');
         } else {
-            saveWalletToStorage(score - cfg.cost, true);
+            saveWalletToStorage(score - cfg.cost, true, 'game', -cfg.cost);
         }
         cfg.lastUsed = now;
         sound.playElectricZap();
@@ -1149,7 +1161,7 @@ function changeTurretLevel(deltaOrExact, isExact = false) {
 
 function triggerFreeRecharge() {
     sound.init();
-    saveWalletToStorage(score + 1000, true, 'free_topup');
+    saveWalletToStorage(score + 1000, true, 'free_topup', 1000);
     coinBoxPulse = 1.25;
     addFloatingText(cannon.coinBox.x + cannon.coinBox.w / 2, cannon.coinBox.y - 18, '🎁 +1.000 XU TIẾP TẾ!', '#4ade80', 1.05);
 }
@@ -1228,7 +1240,7 @@ function tryShoot(perfNow) {
     }
 
     sound.init();
-    saveWalletToStorage(score - spec.cost, true);
+    saveWalletToStorage(score - spec.cost, true, 'game', -spec.cost);
     lastShotTime = perfNow;
 
     rapidFireArmorBuff = Math.min(0.45, rapidFireArmorBuff + 0.032);
@@ -1573,7 +1585,7 @@ if (soundBtnEl) {
 // ==========================================
 function spawnFlyingCoin(startX, startY, value, delayFrames = 0) {
     if (flyingCoins.length >= 36) {
-        saveWalletToStorage(score + value, true);
+        saveWalletToStorage(score + value, true, 'game', value);
         return;
     }
     pendingScore += value;
@@ -1736,7 +1748,7 @@ function drawJackpotShow(roomNowMs, dtMs, step60) {
     ctx.fillStyle = '#ffffff';
     ctx.fillText(nameText, 0, 46);
 
-    const amountText = '+' + Math.round(js.shown).toLocaleString('vi-VN') + ' XU';
+    const amountText = '+' + fmtArcadeCoin(Math.round(js.shown)) + ' XU';
     ctx.font = '900 50px Orbitron, sans-serif';
     ctx.lineWidth = 9;
     ctx.strokeStyle = '#422006';
@@ -1831,7 +1843,7 @@ function handleRemoteFishKill(pkt) {
         if (typeof pkt.y === 'number') deadFish.y = pkt.y;
         if (typeof pkt.reward === 'number') {
             deadFish.reward = pkt.reward;
-            deadFish.rewardFormatted = pkt.reward.toLocaleString('vi-VN');
+            deadFish.rewardFormatted = fmtArcadeCoin(pkt.reward);
         }
     }
     onFishDefeated(deadFish, pkt.killerId, pkt.killerNick);
@@ -2345,7 +2357,7 @@ function drawSingleTurretUnit({ seatIdx, angle, level, recoil, muzzleFlash, isEl
     const shortName = String(nickname || 'Người Chơi').slice(0, 11);
     const labelText = isSelf
         ? `⭐ BẠN: ${shortName}`
-        : `${shortName} • ${(Number(coins) || 0).toLocaleString('vi-VN')}`;
+        : `${shortName} • ${fmtArcadeCoin(coins)}`;
     ctx.fillText(labelText, seatPos.x, tagY + tagH / 2 + 0.5, tagW - 8);
     ctx.restore();
 }
@@ -2405,11 +2417,11 @@ function drawBottomLeftWalletDock(roomNowMs) {
     ctx.fillText('VÍ XU CỦA BẠN', box.x + 44, box.y + 10);
 
     const len = formattedScore.length;
-    const coinFontSize = len >= 10 ? 13.5 : (len >= 8 ? 15.5 : 18);
+    const coinFontSize = len >= 9 ? 15 : (len >= 7 ? 17 : 19);
     ctx.fillStyle = score < 80 ? '#fb7185' : '#ffd700';
     ctx.font = `900 ${coinFontSize}px Orbitron, monospace`;
     ctx.textBaseline = 'bottom';
-    ctx.fillText(formattedScore, box.x + 44, box.y + box.h - 10, 104);
+    ctx.fillText(formattedScore, box.x + 44, box.y + box.h - 10, 108);
 
     // Nút +1K tích hợp gọn bên phải trong khay ví
     const rb = cannon.rechargeBtn;
@@ -3038,7 +3050,7 @@ function gameLoop(perfNow) {
 
         if (fc.t >= 1) {
             pendingScore = Math.max(0, pendingScore - fc.value);
-            saveWalletToStorage(score + fc.value, true);
+            saveWalletToStorage(score + fc.value, true, 'game', fc.value);
             coinBoxPulse = 1.0;
             sound.playCoinCollect();
             flyingCoins.splice(i, 1);
@@ -3353,7 +3365,7 @@ async function bindMultiplayerRoomUI(profile) {
                         html.push(`
                             <div class="seat-card" style="border-color:${window.BancaMultiplayer.SEAT_COLORS[s]}66">
                                 <div class="seat-card-label">${sName} ${tags ? '• ' + tags : ''}</div>
-                                <div class="seat-card-player">${safeNick} • ${(Number(m.coins) || 0).toLocaleString('vi-VN')} XU</div>
+                                <div class="seat-card-player">${safeNick} • ${fmtArcadeCoin(m.coins)} XU</div>
                             </div>
                         `);
                     } else {
@@ -3381,7 +3393,7 @@ window.onload = async function () {
     if (window.ArcadeDB) {
         const profile = await window.ArcadeDB.requireAuth('index.html');
         if (!profile) return;
-        score = Math.max(0, Math.round(Number(profile.coins) || 0));
+        score = window.ArcadeCoins ? window.ArcadeCoins.clamp(profile.coins) : Math.max(0, Math.round(Number(profile.coins) || 0));
         updateFormattedScore();
         syncSkillInventoryFromProfile(profile, false);
         initFishSpawners();
@@ -3389,7 +3401,7 @@ window.onload = async function () {
 
         window.ArcadeDB.subscribeProfile((p, src) => {
             if (src === 'realtime') {
-                score = Math.max(0, Math.round(Number(p.coins) || 0));
+                score = window.ArcadeCoins ? window.ArcadeCoins.clamp(p.coins) : Math.max(0, Math.round(Number(p.coins) || 0));
                 updateFormattedScore();
                 coinBoxPulse = 1.0;
                 syncSkillInventoryFromProfile(p, true);

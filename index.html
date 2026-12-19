@@ -316,7 +316,7 @@
       display: none !important;
     }
   </style>
-  <link rel="stylesheet" href="mobile.css">
+  <link rel="stylesheet" href="mobile.css?v=11">
 </head>
 
 <body>
@@ -422,8 +422,8 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-  <script src="mobile.js"></script>
-  <script src="supabase-client.js"></script>
+  <script src="mobile.js?v=11"></script>
+  <script src="supabase-client.js?v=11"></script>
   <script>
     (() => {
       'use strict';
@@ -466,7 +466,11 @@
         signedInPanel.classList.add('is-visible');
         document.getElementById('welcomeNickname').textContent = profile.nickname || 'Người Chơi';
         document.getElementById('welcomeEmail').textContent = profile.email || '';
-        document.getElementById('welcomeCoins').textContent = (Number(profile.coins) || 0).toLocaleString('vi-VN');
+        const wc = document.getElementById('welcomeCoins');
+        wc.textContent = window.ArcadeCoins
+          ? window.ArcadeCoins.format(profile.coins)
+          : (Number(profile.coins) || 0).toLocaleString('vi-VN');
+        wc.title = window.ArcadeCoins ? `${window.ArcadeCoins.formatExact(profile.coins)} XU` : '';
         const isAdmin = profile.role === 'admin';
         document.getElementById('welcomeAdminTag').classList.toggle('is-hidden', !isAdmin);
         document.getElementById('welcomeAdminBtn').classList.toggle('is-hidden', !isAdmin);
