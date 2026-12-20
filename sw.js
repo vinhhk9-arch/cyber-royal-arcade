@@ -1,4 +1,4 @@
-﻿const CACHE = 'cyber-royal-arcade-v24';
+﻿const CACHE = 'cyber-royal-arcade-v25';
 const ASSETS = [
     './',
     './index.html',
@@ -29,7 +29,9 @@ const ASSETS = [
     './images/fish_sprites/fish9.webp',
     './images/fish_sprites/fish10.webp',
     './images/fish_sprites/shark1.webp',
+    './images/fish_sprites/boss_kraken.webp',
     './images/fish_sprites/boss_megalodon.webp',
+    './images/fish_sprites/boss_leviathan_turtle.webp',
     './images/fish_sprites/boss_sea_dragon.webp',
     './images/fish_sprites/coinAni1.webp',
     './images/fish_sprites/coinAni2.webp',

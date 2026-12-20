@@ -2174,52 +2174,151 @@ function applyFreezeChance(explicitFids = null, freezeUntilMs = getRoomServerMs(
     return { frozen, total, frozenFids };
 }
 
-function triggerBossJackpot(fish) {
+function triggerBossJackpot(fish, killMeta = null) {
     sound.playJackpotExplosion();
-    screenShake = 32;
 
-    const rings = [
-        { max: 260, color: '#ffd700', w: 9 },
-        { max: 420, color: '#ffffff', w: 6 },
-        { max: 600, color: '#f97316', w: 4 }
-    ];
-    rings.forEach((r) => shockwaves.push({
-        x: fish.x, y: fish.y, radius: 20, maxRadius: r.max, color: r.color, alpha: 1.0, lineWidth: r.w
+    const rewardVal = Math.max(1, Math.round(Number(fish.reward) || 0));
+    const rollRatio = (killMeta && typeof killMeta.rollRatio === 'number')
+        ? Math.max(0, Math.min(1, killMeta.rollRatio))
+        : 0.5;
+    // Khi số xu nằm trong khoảng dao động cao nhất của Boss (>= 70% biên độ): kích hoạt MƯA XU TRÀN MÀN HÌNH
+    const isMaxTier = rollRatio >= 0.70;
+    // Quy mô hiệu ứng co giãn theo cả giá tiền trúng thực tế lẫn bậc dao động
+    const valueScale = Math.max(0.76, Math.min(1.22, 0.74 + Math.log10(Math.max(100, rewardVal) / 100) * 0.20));
+    screenShake = isMaxTier ? 42 : Math.round(20 * valueScale);
+
+    const ringDefs = isMaxTier
+        ? [
+            { max: 320, color: '#ffffff', w: 11 },
+            { max: 520, color: '#ffd700', w: 8 },
+            { max: 760, color: '#f97316', w: 5 },
+            { max: 980, color: '#38bdf8', w: 3.5 }
+        ]
+        : (rewardVal >= 1800
+            ? [
+                { max: 250, color: '#ffd700', w: 8 },
+                { max: 410, color: '#ffffff', w: 5.5 },
+                { max: 560, color: '#f97316', w: 3.5 }
+            ]
+            : [
+                { max: 190, color: '#ffd700', w: 6.5 },
+                { max: 320, color: '#fde047', w: 4 }
+            ]);
+    ringDefs.forEach((r) => shockwaves.push({
+        x: fish.x, y: fish.y, radius: 18, maxRadius: r.max, color: r.color, alpha: 1.0, lineWidth: r.w
     }));
 
-    for (let c = 0; c < 50; c++) {
-        jackpotCoinRain.push({
-            x: Math.random() * WORLD_W,
-            y: -20 - Math.random() * WORLD_H * 0.65,
-            vx: (Math.random() - 0.5) * 1.6,
-            vy: 4.2 + Math.random() * 4.8,
-            r: 8 + Math.random() * 6.5,
-            phase: Math.random() * Math.PI * 2
-        });
+    const mobileCap = window.arcadeIsMobileGame ? 0.68 : 1.0;
+
+    if (isMaxTier) {
+        // MƯA XU TRÀN LÊN MÀN HÌNH: sóng tiền vàng dâng trào từ đáy bàn bắn phun tràn lên đỉnh màn hình + bung từ tâm Boss
+        const floodCount = Math.round(135 * mobileCap);
+        for (let c = 0; c < floodCount; c++) {
+            const fromBoss = c < Math.round(floodCount * 0.24);
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 3.5 + Math.random() * 8.5;
+            jackpotCoinRain.push({
+                x: fromBoss ? (fish.x + (Math.random() - 0.5) * 70) : (20 + Math.random() * (WORLD_W - 40)),
+                y: fromBoss ? (fish.y + (Math.random() - 0.5) * 50) : (WORLD_H + 14 + Math.random() * 260),
+                vx: fromBoss ? (Math.cos(ang) * spd) : ((Math.random() - 0.5) * 3.4),
+                vy: fromBoss ? (Math.sin(ang) * spd - 3.5) : -(12.5 + Math.random() * 7.8),
+                gravity: 0.22 + Math.random() * 0.05,
+                r: 9.5 + Math.random() * 7.5,
+                phase: Math.random() * Math.PI * 2,
+                silver: (c % 6 === 0)
+            });
+        }
+    } else {
+        // Nổ Boss thường / trung bình: lượng xu tỉ lệ mượt theo số xu nhận được
+        const rainCount = Math.round(Math.min(72, Math.max(22, 18 + Math.sqrt(rewardVal) * 0.52)) * mobileCap);
+        for (let c = 0; c < rainCount; c++) {
+            const burst = c < Math.round(rainCount * 0.45);
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 2.5 + Math.random() * 6.0;
+            jackpotCoinRain.push({
+                x: burst ? fish.x : Math.random() * WORLD_W,
+                y: burst ? fish.y : (-20 - Math.random() * WORLD_H * 0.55),
+                vx: burst ? Math.cos(ang) * spd : (Math.random() - 0.5) * 1.6,
+                vy: burst ? (Math.sin(ang) * spd - 2.2) : (4.2 + Math.random() * 4.6),
+                gravity: burst ? 0.20 : 0,
+                r: (7.5 + Math.random() * 5.5) * Math.min(1.1, valueScale),
+                phase: Math.random() * Math.PI * 2,
+                silver: (rewardVal < 1200 && c % 3 === 0)
+            });
+        }
     }
-    if (jackpotCoinRain.length > 130) jackpotCoinRain.splice(0, jackpotCoinRain.length - 130);
+
+    const maxCoinsOnScreen = window.arcadeIsMobileGame ? 130 : 190;
+    if (jackpotCoinRain.length > maxCoinsOnScreen) {
+        jackpotCoinRain.splice(0, jackpotCoinRain.length - maxCoinsOnScreen);
+    }
+
+    const showDur = isMaxTier ? 4500 : Math.round(2500 + 800 * Math.min(1.2, valueScale));
+    const titleText = isMaxTier ? 'SIÊU NỔ HŨ!' : (rewardVal >= 2500 ? 'NỔ HŨ BOSS!' : 'HẠ ĐẠI BOSS!');
+    const tierBadge = isMaxTier ? '🔥 ĐỈNH KHUNG DAO ĐỘNG • MƯA XU TRÀN BÀN! 🔥' : '';
 
     if (jackpotShow && jackpotShow.lifeMs > 0) {
-        jackpotShow.total += fish.reward;
+        jackpotShow.total += rewardVal;
         jackpotShow.count++;
+        jackpotShow.isMaxTier = jackpotShow.isMaxTier || isMaxTier;
+        jackpotShow.valueScale = Math.max(jackpotShow.valueScale || 1, valueScale);
+        jackpotShow.titleText = jackpotShow.isMaxTier ? 'SIÊU NỔ HŨ!' : titleText;
+        jackpotShow.tierBadge = jackpotShow.isMaxTier ? '🔥 ĐỈNH KHUNG DAO ĐỘNG • MƯA XU TRÀN BÀN! 🔥' : tierBadge;
         jackpotShow.name = `COMBO ${jackpotShow.count} ĐẠI BOSS`;
-        jackpotShow.lifeMs = jackpotShow.maxLifeMs;
+        jackpotShow.lifeMs = Math.max(jackpotShow.lifeMs, showDur);
+        jackpotShow.maxLifeMs = Math.max(jackpotShow.maxLifeMs, showDur);
         jackpotShow.ageMs = 0;
     } else {
-        jackpotShow = { total: fish.reward, shown: 0, count: 1, name: fish.name, lifeMs: 3400, maxLifeMs: 3400, ageMs: 0 };
+        jackpotShow = {
+            total: rewardVal,
+            shown: 0,
+            count: 1,
+            name: fish.name,
+            titleText,
+            tierBadge,
+            isMaxTier,
+            valueScale,
+            lifeMs: showDur,
+            maxLifeMs: showDur,
+            ageMs: 0
+        };
     }
 }
 
 function drawJackpotShow(roomNowMs, dtMs, step60) {
+    // Sóng ánh kim dâng lên từ đáy bàn khi trúng khoảng cao nhất (tràn xu)
+    if (jackpotShow && jackpotShow.isMaxTier && jackpotShow.lifeMs > 0) {
+        const surgeFade = Math.min(1, jackpotShow.lifeMs / 700, jackpotShow.ageMs / 220);
+        const surgeH = WORLD_H * (0.46 + Math.sin(roomNowMs * 0.008) * 0.06);
+        ctx.save();
+        if (!drawJackpotShow._floodGrad) {
+            const fg = ctx.createLinearGradient(0, WORLD_H, 0, WORLD_H * 0.42);
+            fg.addColorStop(0, 'rgba(250, 204, 21, 0.36)');
+            fg.addColorStop(0.55, 'rgba(245, 158, 11, 0.14)');
+            fg.addColorStop(1, 'rgba(245, 158, 11, 0)');
+            drawJackpotShow._floodGrad = fg;
+        }
+        ctx.globalAlpha = surgeFade;
+        ctx.fillStyle = drawJackpotShow._floodGrad;
+        ctx.fillRect(0, WORLD_H - surgeH, WORLD_W, surgeH);
+        ctx.restore();
+    }
+
     for (let i = jackpotCoinRain.length - 1; i >= 0; i--) {
         const c = jackpotCoinRain[i];
         c.x += c.vx * step60;
         c.y += c.vy * step60;
-        if (c.y > WORLD_H + 30) {
+        if (c.gravity) {
+            c.vy += c.gravity * step60;
+        }
+        // Chỉ xóa khi xu đã rơi xuống qua đáy (cho phép xu ở dưới đáy lúc mới sinh đang lao ngược lên!)
+        if ((c.vy >= 0 && c.y > WORLD_H + 45) || c.x < -60 || c.x > WORLD_W + 60) {
             jackpotCoinRain.splice(i, 1);
             continue;
         }
-        if (c.y > -c.r) drawSpinningCoin(c.x, c.y, c.r, roomNowMs * 0.02 + c.phase);
+        if (c.y > -c.r * 2 && c.y < WORLD_H + c.r * 2) {
+            drawSpinningCoin(c.x, c.y, c.r, roomNowMs * 0.024 + c.phase, Boolean(c.silver));
+        }
     }
 
     const js = jackpotShow;
@@ -2230,16 +2329,17 @@ function drawJackpotShow(roomNowMs, dtMs, step60) {
         jackpotShow = null;
         return;
     }
-    js.shown = Math.min(js.total, js.shown + Math.max(js.total / 65, (js.total - js.shown) * 0.09) * step60);
+    js.shown = Math.min(js.total, js.shown + Math.max(js.total / 60, (js.total - js.shown) * 0.10) * step60);
 
     const fade = Math.min(1, js.lifeMs / 500, js.ageMs / 170);
     const cx = WORLD_W / 2;
-    const cy = WORLD_H * 0.36;
+    const cy = WORLD_H * 0.35;
     const pop = Math.min(1, js.ageMs / 230);
-    const scale = (0.42 + 0.58 * (1 - Math.pow(1 - pop, 3))) * (1 + Math.sin(roomNowMs * 0.012) * 0.035);
+    const vScale = js.valueScale || 1.0;
+    const scale = vScale * (0.42 + 0.58 * (1 - Math.pow(1 - pop, 3))) * (1 + Math.sin(roomNowMs * 0.013) * (js.isMaxTier ? 0.05 : 0.03));
 
     ctx.save();
-    ctx.globalAlpha = fade * 0.38;
+    ctx.globalAlpha = fade * (js.isMaxTier ? 0.52 : 0.34);
     if (!drawJackpotShow._glowGrad) {
         const g = ctx.createRadialGradient(cx, cy, 10, cx, cy, WORLD_W * 0.55);
         g.addColorStop(0, 'rgba(255, 215, 0, 0.85)');
@@ -2250,15 +2350,16 @@ function drawJackpotShow(roomNowMs, dtMs, step60) {
     ctx.fillRect(0, 0, WORLD_W, WORLD_H);
 
     ctx.translate(cx, cy);
-    ctx.globalAlpha = fade * 0.25;
-    ctx.fillStyle = '#fde047';
+    ctx.globalAlpha = fade * (js.isMaxTier ? 0.34 : 0.22);
+    ctx.fillStyle = js.isMaxTier ? '#fef08a' : '#fde047';
+    const rayCount = js.isMaxTier ? 16 : 10;
     const rayLen = WORLD_W;
-    for (let k = 0; k < 12; k++) {
-        const a = roomNowMs * 0.0006 + (k * Math.PI * 2) / 12;
+    for (let k = 0; k < rayCount; k++) {
+        const a = roomNowMs * (js.isMaxTier ? 0.001 : 0.0006) + (k * Math.PI * 2) / rayCount;
         ctx.beginPath();
         ctx.moveTo(0, 0);
-        ctx.lineTo(Math.cos(a - 0.07) * rayLen, Math.sin(a - 0.07) * rayLen);
-        ctx.lineTo(Math.cos(a + 0.07) * rayLen, Math.sin(a + 0.07) * rayLen);
+        ctx.lineTo(Math.cos(a - 0.065) * rayLen, Math.sin(a - 0.065) * rayLen);
+        ctx.lineTo(Math.cos(a + 0.065) * rayLen, Math.sin(a + 0.065) * rayLen);
         ctx.closePath();
         ctx.fill();
     }
@@ -2268,32 +2369,42 @@ function drawJackpotShow(roomNowMs, dtMs, step60) {
     ctx.textAlign = 'center';
     ctx.lineJoin = 'round';
 
-    ctx.font = '900 88px Orbitron, sans-serif';
+    if (js.tierBadge) {
+        ctx.font = '900 18px Chakra Petch, sans-serif';
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = '#450a0a';
+        ctx.strokeText(js.tierBadge, 0, -78);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillText(js.tierBadge, 0, -78);
+    }
+
+    const headerLabel = js.titleText || 'NỔ HŨ!';
+    ctx.font = js.isMaxTier ? '900 84px Orbitron, sans-serif' : '900 72px Orbitron, sans-serif';
     ctx.lineWidth = 13;
-    ctx.strokeStyle = '#7c2d12';
-    ctx.strokeText('NỔ HŨ!', 0, 0);
+    ctx.strokeStyle = js.isMaxTier ? '#7f1d1d' : '#7c2d12';
+    ctx.strokeText(headerLabel, 0, 0);
     const grad = ctx.createLinearGradient(0, -80, 0, 20);
-    grad.addColorStop(0, '#fff7ae');
-    grad.addColorStop(0.5, '#ffd700');
-    grad.addColorStop(1, '#f97316');
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.45, '#ffd700');
+    grad.addColorStop(1, js.isMaxTier ? '#ef4444' : '#f97316');
     ctx.fillStyle = grad;
-    ctx.fillText('NỔ HŨ!', 0, 0);
+    ctx.fillText(headerLabel, 0, 0);
 
     const nameText = '👑 ' + js.name + ' 👑';
-    ctx.font = '800 25px Chakra Petch, sans-serif';
+    ctx.font = '800 24px Chakra Petch, sans-serif';
     ctx.lineWidth = 6;
     ctx.strokeStyle = '#1e1b4b';
-    ctx.strokeText(nameText, 0, 46);
+    ctx.strokeText(nameText, 0, 44);
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(nameText, 0, 46);
+    ctx.fillText(nameText, 0, 44);
 
     const amountText = '+' + fmtArcadeCoin(Math.round(js.shown)) + ' XU';
     ctx.font = '900 50px Orbitron, sans-serif';
     ctx.lineWidth = 9;
     ctx.strokeStyle = '#422006';
-    ctx.strokeText(amountText, 0, 108);
+    ctx.strokeText(amountText, 0, 106);
     ctx.fillStyle = '#fde047';
-    ctx.fillText(amountText, 0, 108);
+    ctx.fillText(amountText, 0, 106);
     ctx.restore();
 }
 
@@ -2428,13 +2539,16 @@ function onFishDefeated(fish, killerId = getMyUserId(), killerNick = getMyNickna
     const assistReward = killMeta ? Math.max(0, Math.round(Number(killMeta.assistReward) || 0)) : 0;
 
     if (isMine) {
-        const coinCount = isBoss ? 30 : (isSpecial ? 10 : (fish.tier === 'large' ? 6 : 3));
+        const isMaxBossRoll = isBoss && killMeta && Number(killMeta.rollRatio) >= 0.70;
+        const coinCount = isBoss
+            ? (isMaxBossRoll ? 36 : Math.min(30, Math.max(12, Math.round(fish.reward / 220))))
+            : (isSpecial ? 12 : (fish.tier === 'large' ? 6 : 3));
         spawnRewardCoinsToPlayerBox(fish.x, fish.y, fish.size, fish.reward, coinCount);
         addOceanExp(fish.exp || 15);
 
         if (isBoss) {
             sound.playBossJackpot();
-            triggerBossJackpot(fish);
+            triggerBossJackpot(fish, killMeta);
             if (assistReward > 0 && assistCid) {
                 spawnTeammateVisualCoins(fish.x, fish.y, findSeatByUserId(assistCid), 10);
                 bossWarningBanner = {
@@ -3051,104 +3165,237 @@ function drawSingleTurretUnit({ seatIdx, angle, level, recoil, muzzleFlash, isEl
     const seatPos = SEAT_POSITIONS[seatIdx] || SEAT_POSITIONS[0];
     const spec = TURRET_SPECS[level] || TURRET_SPECS[5];
     const seatAccent = (window.BancaMultiplayer && window.BancaMultiplayer.SEAT_COLORS[seatIdx]) || '#00f2fe';
+    const mainGlow = isElectricMode ? '#00f2fe' : spec.color;
+    const trimColor = isElectricMode ? '#38bdf8' : (level === 5 ? '#ffd700' : (isSelf ? '#facc15' : seatAccent));
 
-    // Bệ pháo áp sát viền bàn bắn cá (trên y=2..44, dưới y=556..598)
+    // 1) BỆ PHÁO CƠ KHÍ ĐA LỚP (Armored Pedestal Base)
     ctx.save();
-    const dockW = 166;
-    const dockH = 44;
+    const dockW = 170;
+    const dockH = 46;
     const dockY = seatPos.isTop ? 2 : (WORLD_H - dockH - 2);
-    ctx.fillStyle = isSelf ? 'rgba(15, 23, 42, 0.96)' : 'rgba(9, 15, 29, 0.90)';
+
+    // Khung giáp nền tối + viền kim loại
+    ctx.fillStyle = isSelf ? 'rgba(10, 18, 36, 0.97)' : 'rgba(7, 13, 27, 0.92)';
     roundRectPath(ctx, seatPos.x - dockW / 2, dockY, dockW, dockH, 14);
     ctx.fill();
     ctx.lineWidth = isSelf ? 2.4 : 1.7;
-    ctx.strokeStyle = isElectricMode ? '#00f2fe' : (isSelf ? '#facc15' : seatAccent);
+    ctx.strokeStyle = trimColor;
     ctx.stroke();
+
+    // Khe tản nhiệt năng lượng 2 bên bệ pháo
+    ctx.fillStyle = mainGlow;
+    ctx.globalAlpha = 0.28;
+    for (const side of [-1, 1]) {
+        const vx = seatPos.x + side * 56 - 14;
+        const vy = seatPos.isTop ? (dockY + 26) : (dockY + 8);
+        roundRectPath(ctx, vx, vy, 28, 8, 4);
+        ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // 4 đinh tán góc cơ khí
+    ctx.fillStyle = '#94a3b8';
+    for (const sx of [-74, 74]) {
+        for (const sy of [dockY + 8, dockY + dockH - 8]) {
+            ctx.beginPath();
+            ctx.arc(seatPos.x + sx, sy, 2.1, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
     ctx.restore();
 
-    // Nòng súng xoay
+    // 2) CỤM NÒNG PHÁO CYBER-MECH TIẾN HÓA THEO CẤP 1..5
     ctx.save();
     ctx.translate(seatPos.x, seatPos.y);
     ctx.rotate(angle);
-    ctx.translate(-recoil, 0);
+    const rec = Math.min(18, recoil || 0);
 
-    const bLen = spec.barrelLen * 0.9;
-    const bCaliber = spec.caliber * 0.9;
+    const bLen = spec.barrelLen * 0.96;
+    const bCal = spec.caliber * 0.92;
 
+    // Tia lửa đầu nòng dạng sao 4 cánh sắc nét (thay hình tròn đơn điệu)
     if (muzzleFlash > 0.05) {
         ctx.save();
-        ctx.translate(bLen + 5, 0);
-        ctx.fillStyle = isElectricMode ? '#00f2fe' : spec.color;
-        ctx.globalAlpha = muzzleFlash * 0.85;
+        ctx.translate(bLen - rec + 6, 0);
+        const mf = muzzleFlash;
+        ctx.fillStyle = mainGlow;
+        ctx.globalAlpha = mf * 0.55;
         ctx.beginPath();
-        ctx.arc(0, 0, 20 * muzzleFlash, 0, Math.PI * 2);
+        ctx.arc(0, 0, 22 * mf, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalAlpha = Math.min(1, mf * 0.95);
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(28 * mf, 0);
+        ctx.lineTo(7 * mf, 5 * mf);
+        ctx.lineTo(2 * mf, 16 * mf);
+        ctx.lineTo(-4 * mf, 4 * mf);
+        ctx.lineTo(-10 * mf, 0);
+        ctx.lineTo(-4 * mf, -4 * mf);
+        ctx.lineTo(2 * mf, -16 * mf);
+        ctx.lineTo(7 * mf, -5 * mf);
+        ctx.closePath();
         ctx.fill();
         ctx.restore();
     }
 
-    if (level >= 3) {
-        ctx.fillStyle = level === 5 ? '#991b1b' : spec.secondary;
-        ctx.strokeStyle = '#facc15';
-        ctx.lineWidth = 1.2;
+    // Piston giảm giật hai bên thân súng (cố định phần gốc, co giãn theo recoil)
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 3.2;
+    for (const side of [-1, 1]) {
+        const py = side * (bCal * 0.62 + 3);
+        ctx.beginPath();
+        ctx.moveTo(4, py);
+        ctx.lineTo(26 - rec * 0.55, py);
+        ctx.stroke();
+    }
+
+    ctx.translate(-rec, 0);
+
+    // Cánh giáp vai (Shoulder Wings) cho súng cấp 2..5
+    if (level >= 2) {
+        const wingSpan = bCal * (0.72 + level * 0.14);
+        const wingBack = 8;
+        const wingMid = 22 + level * 2.5;
+        const wingTip = bLen * (level === 5 ? 0.82 : 0.68);
+        ctx.fillStyle = level === 5 ? '#991b1b' : (level === 4 ? '#064e3b' : '#1e293b');
+        ctx.strokeStyle = level === 5 ? '#ffd700' : mainGlow;
+        ctx.lineWidth = level === 5 ? 1.8 : 1.3;
         for (const side of [-1, 1]) {
             ctx.beginPath();
-            ctx.moveTo(10, side * (bCaliber * 0.45));
-            ctx.lineTo(23, side * (bCaliber * 0.88));
-            ctx.lineTo(bLen - 9, side * (bCaliber * 0.58));
-            ctx.lineTo(bLen - 5, side * (bCaliber * 0.45));
+            ctx.moveTo(wingBack, side * (bCal * 0.40));
+            ctx.lineTo(wingMid, side * wingSpan);
+            ctx.lineTo(wingTip, side * (bCal * 0.56));
+            ctx.lineTo(wingTip - 6, side * (bCal * 0.36));
             ctx.closePath();
             ctx.fill();
             ctx.stroke();
         }
     }
 
-    ctx.fillStyle = level === 5 ? '#78350f' : '#334155';
-    roundRectPath(ctx, 8, -bCaliber / 2, bLen, bCaliber, 5);
-    ctx.fill();
-    ctx.lineWidth = 1.9;
-    ctx.strokeStyle = isElectricMode ? '#00f2fe' : spec.color;
-    ctx.stroke();
+    // Vẽ thân nòng chính: Cấp 2 & Cấp 4 là pháo nòng đôi / Railgun, Cấp 1/3/5 là đại pháo lõi năng lượng
+    if (level === 2 || level === 4) {
+        const offset = bCal * 0.30;
+        const subH = bCal * 0.38;
+        for (const side of [-1, 1]) {
+            const cy = side * offset;
+            ctx.fillStyle = '#1e293b';
+            roundRectPath(ctx, 10, cy - subH / 2, bLen - 6, subH, 3.5);
+            ctx.fill();
+            ctx.lineWidth = 1.4;
+            ctx.strokeStyle = mainGlow;
+            ctx.stroke();
 
-    ctx.fillStyle = isElectricMode ? '#00f2fe' : spec.color;
-    roundRectPath(ctx, 14, -bCaliber * 0.24, bLen - 10, bCaliber * 0.48, 3);
-    ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(16, cy - 1.1, bLen - 16, 2.2);
 
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(18, -1.6, bLen - 15, 3.2);
+            // Đầu chụp hãm nảy (Muzzle tip)
+            ctx.fillStyle = level === 4 ? '#22c55e' : mainGlow;
+            roundRectPath(ctx, bLen - 2, cy - subH * 0.62, 8, subH * 1.24, 2);
+            ctx.fill();
+        }
+        // Cầu nối năng lượng giữa 2 nòng
+        ctx.fillStyle = mainGlow;
+        roundRectPath(ctx, 18, -offset * 0.55, bLen * 0.55, offset * 1.1, 2);
+        ctx.fill();
+    } else {
+        // Thân nòng bọc thép chính
+        ctx.fillStyle = level === 5 ? '#451a03' : '#1e293b';
+        roundRectPath(ctx, 8, -bCal / 2, bLen - 4, bCal, 5);
+        ctx.fill();
+        ctx.lineWidth = level === 5 ? 2.1 : 1.7;
+        ctx.strokeStyle = level === 5 ? '#ffd700' : mainGlow;
+        ctx.stroke();
+
+        // Rãnh dẫn plasma phát sáng ở tâm nòng
+        ctx.fillStyle = mainGlow;
+        roundRectPath(ctx, 14, -bCal * 0.26, bLen - 12, bCal * 0.52, 3);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(17, -1.7, bLen - 16, 3.4);
+
+        // Vòng cuộn từ trường (Energy Coils) ôm ngang thân nòng cho Cấp 3 & Cấp 5
+        const ringCount = level === 5 ? 3 : (level === 3 ? 2 : 1);
+        ctx.fillStyle = level === 5 ? '#fde047' : '#e0f2fe';
+        for (let rIdx = 0; rIdx < ringCount; rIdx++) {
+            const rx = 24 + rIdx * ((bLen - 34) / Math.max(1, ringCount));
+            roundRectPath(ctx, rx, -bCal * 0.58, 4.5, bCal * 1.16, 2);
+            ctx.fill();
+        }
+
+        // Đầu loa hãm nảy (Muzzle Brake) hầm hố ở mũi súng
+        const mzW = level === 5 ? 12 : 8;
+        const mzH = bCal * (level === 5 ? 1.32 : 1.16);
+        ctx.fillStyle = level === 5 ? '#dc2626' : '#0f172a';
+        roundRectPath(ctx, bLen - 3, -mzH / 2, mzW, mzH, 3);
+        ctx.fill();
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = level === 5 ? '#ffd700' : mainGlow;
+        ctx.stroke();
+    }
+
+    // Vòng hồ quang điện bao quanh nòng khi bật chế độ Đạn Điện
+    if (isElectricMode) {
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(18, -bCal * 0.55);
+        ctx.lineTo(30, bCal * 0.55);
+        ctx.lineTo(42, -bCal * 0.50);
+        ctx.lineTo(bLen - 4, 0);
+        ctx.stroke();
+    }
     ctx.restore();
 
-    // Trục xoay pháo
+    // 3) THÁP XOAY TRUNG TÂM CÓ BÁNH RĂNG CƠ KHÍ & LÕI NĂNG LƯỢNG
     ctx.save();
     ctx.translate(seatPos.x, seatPos.y);
-    ctx.fillStyle = '#1e293b';
+
+    // Vành ngoài cùng + 8 khấc cơ khí
+    ctx.fillStyle = '#0f172a';
     ctx.beginPath();
-    ctx.arc(0, 0, 30, 0, Math.PI * 2);
+    ctx.arc(0, 0, 32, 0, Math.PI * 2);
     ctx.fill();
-    ctx.lineWidth = 2.8;
-    ctx.strokeStyle = isSelf ? '#facc15' : seatAccent;
+    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = trimColor;
     ctx.stroke();
 
+    ctx.fillStyle = trimColor;
+    for (let k = 0; k < 8; k++) {
+        const ka = (k * Math.PI) / 4;
+        ctx.beginPath();
+        ctx.arc(Math.cos(ka) * 28.5, Math.sin(ka) * 28.5, 2.0, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Vòng phản ứng phát sáng bên trong
+    ctx.fillStyle = '#050b1a';
     ctx.beginPath();
-    ctx.arc(0, 0, 20, 0, Math.PI * 2);
-    ctx.fillStyle = '#091326';
+    ctx.arc(0, 0, 23.5, 0, Math.PI * 2);
     ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = mainGlow;
+    ctx.stroke();
 
     ctx.fillStyle = '#ffffff';
     ctx.font = '900 10.5px Orbitron, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`CẤP ${level}`, 0, -3);
+    ctx.fillText(`CẤP ${level}`, 0, -3.5);
 
     ctx.fillStyle = isElectricMode ? '#00f2fe' : '#fde047';
-    ctx.font = '700 8.5px Chakra Petch, sans-serif';
+    ctx.font = '800 8.5px Chakra Petch, sans-serif';
     ctx.fillText(`-${spec.cost} XU`, 0, 8.5);
     ctx.restore();
 
-    // Bảng tên người chơi gắn gọn ở chân bệ pháo
+    // 4) BẢNG TÊN NGƯỜI CHƠI GẮN GỌN Ở CHÂN BỆ PHÁO
     ctx.save();
-    const tagW = 148;
+    const tagW = 150;
     const tagH = 18;
     const tagY = seatPos.isTop ? 4 : (WORLD_H - 21);
-    ctx.fillStyle = 'rgba(2, 6, 23, 0.92)';
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.94)';
     roundRectPath(ctx, seatPos.x - tagW / 2, tagY, tagW, tagH, 6);
     ctx.fill();
     ctx.lineWidth = 1.2;
@@ -3697,7 +3944,10 @@ function gameLoop(perfNow) {
             const isOutside =
                 f.x < -offMargin || f.x > WORLD_W + offMargin ||
                 f.y < -offMargin || f.y > WORLD_H + offMargin;
-            if (isOutside && (f.hasEnteredArena || (perfNow - (f.spawnedLocalAt || 0) > 2600))) {
+            const readyToDespawn = f.type === 'drill_crab'
+                ? ((f.crabAgeSec || 0) > 15.0)
+                : (f.hasEnteredArena || (perfNow - (f.spawnedLocalAt || 0) > 2600));
+            if (isOutside && readyToDespawn) {
                 fishes.splice(i, 1);
             }
         }
@@ -4050,6 +4300,13 @@ function applyRemoteWorldSnapshot(snap, snapTimestampMs = 0) {
             existing.heading = pred.heading;
             existing.turnRate = pred.turnRate;
             existing.dir = pred.dir;
+            if (existing.type === 'drill_crab' && typeof pred.crabAgeSec === 'number') {
+                existing.crabStartX = pred.crabStartX;
+                existing.crabStartY = pred.crabStartY;
+                existing.crabAgeSec = typeof existing.crabAgeSec === 'number'
+                    ? (existing.crabAgeSec + (pred.crabAgeSec - existing.crabAgeSec) * 0.5)
+                    : pred.crabAgeSec;
+            }
             existing.speed = pkt.sp || existing.speed;
             existing.maxHp = pkt.mhp || existing.maxHp;
             if (typeof pkt.hp === 'number' && isFinite(pkt.hp)) {

@@ -61,20 +61,20 @@
         .banca-topbar {
             position: absolute;
             top: 7px;
-            left: 10px;
+            left: 8px;
             right: 10px;
             z-index: 20;
             display: flex;
-            align-items: center;
+            align-items: flex-start;
             justify-content: space-between;
             pointer-events: none;
-            height: 36px;
+            min-height: 36px;
         }
 
         .topbar-cluster {
             display: flex;
-            align-items: center;
-            gap: 6px;
+            align-items: flex-start;
+            gap: 8px;
             pointer-events: auto;
         }
 
@@ -404,27 +404,56 @@
             cursor: pointer;
         }
 
-        /* Nút Sảnh Chờ ô vuông lớn, dễ bấm trên điện thoại */
+        /* Nút Sảnh Chờ ô vuông cực lớn, dễ bấm trên cả điện thoại màn nhỏ */
         .lobby-square-btn {
-            width: 48px;
-            height: 48px;
-            min-width: 48px;
-            min-height: 48px;
-            padding: 0;
-            border-radius: 14px;
-            background: linear-gradient(145deg, rgba(15, 23, 42, 0.96), rgba(3, 105, 161, 0.52));
-            border: 1.8px solid rgba(56, 189, 248, 0.8);
-            color: #e0f2fe;
-            font-size: 22px;
-            line-height: 1;
-            box-shadow: 0 5px 16px rgba(2, 132, 199, 0.42);
+            width: 66px;
+            height: 66px;
+            min-width: 66px;
+            min-height: 66px;
+            padding: 4px 2px;
+            border-radius: 17px;
+            background: linear-gradient(145deg, rgba(15, 23, 42, 0.97), rgba(2, 132, 199, 0.62));
+            border: 2.2px solid #38bdf8;
+            color: #f0f9ff;
+            box-shadow: 0 6px 20px rgba(2, 132, 199, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.22);
             cursor: pointer;
             display: inline-flex;
+            flex-direction: column;
             align-items: center;
             justify-content: center;
+            gap: 2px;
             touch-action: manipulation;
             flex-shrink: 0;
             transition: transform 0.1s ease, border-color 0.15s ease;
+        }
+
+        .lobby-square-btn .lobby-sq-icon {
+            font-size: 28px;
+            line-height: 1;
+        }
+
+        .lobby-square-btn .lobby-sq-lbl {
+            font-size: 10px;
+            font-weight: 900;
+            letter-spacing: 0.04em;
+            color: #bae6fd;
+            line-height: 1;
+        }
+
+        html.arcade-pc-landscape:not(.arcade-wide-pc) .lobby-square-btn {
+            width: 74px;
+            height: 74px;
+            min-width: 74px;
+            min-height: 74px;
+            border-radius: 19px;
+        }
+
+        html.arcade-pc-landscape:not(.arcade-wide-pc) .lobby-square-btn .lobby-sq-icon {
+            font-size: 32px;
+        }
+
+        html.arcade-pc-landscape:not(.arcade-wide-pc) .lobby-square-btn .lobby-sq-lbl {
+            font-size: 11px;
         }
 
         .lobby-square-btn:active {
@@ -520,7 +549,8 @@
             <!-- Cụm Trái: Nút Sảnh Chờ ô vuông lớn & Đổi Phòng 4 Người -->
             <div class="topbar-cluster">
                 <button id="backLobbyBtn" type="button" class="lobby-square-btn" title="Về Sảnh Chờ" aria-label="Về Sảnh Chờ">
-                    🏠
+                    <span class="lobby-sq-icon">🏠</span>
+                    <span class="lobby-sq-lbl">SẢNH</span>
                 </button>
                 <button id="roomPickerBtn" type="button" class="room-top-btn">
                     <span class="room-dot"></span>
@@ -602,10 +632,10 @@
         <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
         <script src="mobile.js?v=13"></script>
         <script src="supabase-client.js?v=13"></script>
-        <script src="banca-rtp-config.js?v=24"></script>
+        <script src="banca-rtp-config.js?v=25"></script>
         <script src="multiplayer-banca.js?v=12"></script>
-        <script src="fishes.js?v=24"></script>
-        <script src="game.js?v=24"></script>
+        <script src="fishes.js?v=25"></script>
+        <script src="game.js?v=25"></script>
     </div>
 </body>
 </html>

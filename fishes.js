@@ -71,32 +71,32 @@ const FISH_CATALOG = [
     },
     {
         id: 'drill_crab',
-        name: 'Cua Máy Khoan',
+        name: 'BOSS PHỤ: CUA MÁY KHOAN',
         tier: 'special',
-        size: 48,
-        speed: 1.32,
-        hp: 680,
-        armor: 0.22,
-        reward: 240,
-        exp: 80,
+        size: 62,
+        speed: 1.18,
+        hp: 1550,
+        armor: 0.25,
+        reward: 360,
+        exp: 130,
         primary: '#f97316',
         secondary: '#38bdf8',
         accent: '#fef08a',
-        weight: 6.5
+        weight: 4.2
     },
     {
         id: 'lightning_fish',
-        name: 'Cá Sét Cao Áp',
+        name: 'Lươn Điện Cao Áp',
         tier: 'special',
-        size: 48,
-        speed: 1.48,
+        size: 50,
+        speed: 1.52,
         hp: 620,
         armor: 0.20,
         reward: 220,
         exp: 75,
         primary: '#00f2fe',
-        secondary: '#facc15',
-        accent: '#ffffff',
+        secondary: '#0284c7',
+        accent: '#fef08a',
         weight: 7
     },
     {
@@ -348,6 +348,61 @@ function computeFishPoseFromBase(baseX, baseY, heading, speed, waveAmp, waveFreq
     return { x, y, vx, vy, velAngle };
 }
 
+// Quỹ đạo 3 pha đồng bộ 100% của Boss Phụ Cua Máy Khoan:
+// Pha 1 (0..3.6s): Bò từ mép bàn vào khu vực giữa bàn.
+// Pha 2 (3.6..14.6s): Đi tuần ngang/vòng số 8 quanh giữa bàn trong 11 giây, xoay tháp khoan trên lưng.
+// Pha 3 (>14.6s): Rời giữa bàn và bò thẳng ra khỏi khung hình.
+function computeDrillCrabPose(fid, startX, startY, ageSec) {
+    const seed = Math.abs(Number(fid) || 1);
+    const centerX = 390 + ((seed * 173) % 420); // 390..810 (giữa bàn)
+    const centerY = 200 + ((seed * 137) % 200); // 200..400 (giữa bàn)
+    const orbitSign = (seed % 2 === 0) ? 1 : -1;
+    const enterDur = 3.6;
+    const stayDur = 11.0;
+
+    const patrolOffset = (tMid) => ({
+        ox: Math.sin(tMid * 0.82 * orbitSign) * 86,
+        oy: Math.sin(tMid * 1.64) * 40
+    });
+
+    const p0 = patrolOffset(0);
+    const entryTargetX = centerX + p0.ox;
+    const entryTargetY = centerY + p0.oy;
+    const inAngle = Math.atan2(entryTargetY - startY, entryTargetX - startX);
+    const exitAngle = inAngle + (((seed % 3) - 1) * 0.38);
+
+    const evalPos = (t) => {
+        if (t < enterDur) {
+            const u = Math.max(0, t / enterDur);
+            const e = 1 - Math.pow(1 - u, 2.15);
+            return {
+                x: startX + (entryTargetX - startX) * e,
+                y: startY + (entryTargetY - startY) * e
+            };
+        }
+        if (t < enterDur + stayDur) {
+            const off = patrolOffset(t - enterDur);
+            return { x: centerX + off.ox, y: centerY + off.oy };
+        }
+        const endOff = patrolOffset(stayDur);
+        const endX = centerX + endOff.ox;
+        const endY = centerY + endOff.oy;
+        const tOut = t - (enterDur + stayDur);
+        const dist = 62 * tOut + 15 * Math.min(tOut, 3.5) * tOut;
+        return {
+            x: endX + Math.cos(exitAngle) * dist,
+            y: endY + Math.sin(exitAngle) * dist
+        };
+    };
+
+    const cur = evalPos(ageSec);
+    const nxt = evalPos(ageSec + 0.05);
+    const vx = (nxt.x - cur.x) / 0.05;
+    const vy = (nxt.y - cur.y) / 0.05;
+    const velAngle = (Math.abs(vx) + Math.abs(vy) > 0.2) ? Math.atan2(vy, vx) : inAngle;
+    return { x: cur.x, y: cur.y, vx, vy, velAngle, dir: Math.cos(velAngle) >= 0 ? 1 : -1 };
+}
+
 function stepFishMotion(f, dtSec, roomNowMs) {
     const isFrozen = f.frozenUntilMs > roomNowMs;
     const freezeFactor = isFrozen ? 0.08 : 1.0;
@@ -355,6 +410,32 @@ function stepFishMotion(f, dtSec, roomNowMs) {
     const bossEnrageBoost = (f.tier === 'boss' && f.hp < f.maxHp * 0.4) ? 1.35 : 1.0;
     const moveFactor = freezeFactor * stunFactor * bossEnrageBoost;
     const effDt = dtSec * moveFactor;
+
+    if (f.type === 'drill_crab') {
+        if (typeof f.crabStartX !== 'number') f.crabStartX = typeof f.baseX === 'number' ? f.baseX : f.x;
+        if (typeof f.crabStartY !== 'number') f.crabStartY = typeof f.baseY === 'number' ? f.baseY : f.y;
+        f.crabAgeSec = (typeof f.crabAgeSec === 'number' ? f.crabAgeSec : 0) + effDt;
+        const cp = computeDrillCrabPose(f.fid, f.crabStartX, f.crabStartY, f.crabAgeSec);
+        f.baseX = cp.x;
+        f.baseY = cp.y;
+        f.x = cp.x;
+        f.y = cp.y;
+        f.vx = cp.vx;
+        f.vy = cp.vy;
+        f.dir = cp.dir;
+        f.heading = cp.velAngle;
+        if (typeof f.renderAngle !== 'number') {
+            f.renderAngle = cp.velAngle;
+        } else {
+            const diff = normalizeAngleRad(cp.velAngle - f.renderAngle);
+            f.renderAngle = normalizeAngleRad(f.renderAngle + diff * Math.min(1, dtSec * 8));
+        }
+        if (!f.hasEnteredArena && f.x >= 20 && f.x <= WORLD_W - 20 && f.y >= 20 && f.y <= WORLD_H - 20) {
+            f.hasEnteredArena = true;
+        }
+        return;
+    }
+
     const baseSpeedPx = f.speed * 60;
 
     if (typeof f.baseX !== 'number') f.baseX = f.x;
@@ -421,6 +502,11 @@ function serializeFishPacket(f, nowMs = getRoomServerMs()) {
         wo: Number(f.waveOffset.toFixed(3)),
         tr: f.turnsRemaining || 0,
         fm: f.frozenUntilMs > nowMs ? Math.round(f.frozenUntilMs - nowMs) : 0,
+        ...(f.type === 'drill_crab' ? {
+            ca: Number((f.crabAgeSec || 0).toFixed(3)),
+            sx: Number((typeof f.crabStartX === 'number' ? f.crabStartX : bx).toFixed(1)),
+            sy: Number((typeof f.crabStartY === 'number' ? f.crabStartY : by).toFixed(1))
+        } : {}),
         at: nowMs
     };
 }
@@ -432,6 +518,30 @@ function computePredictedFishState(pkt, nowMs) {
     const enrageMul = (pkt.boss === 1 && pkt.hp < pkt.mhp * 0.4) ? 1.35 : 1.0;
     const moveFactor = freezeMul * enrageMul;
     const effDt = elapsedSec * moveFactor;
+
+    const catalogItem = pkt.boss === 1 ? null : FISH_CATALOG[(pkt.idx || 0) % FISH_CATALOG.length];
+    if (catalogItem && catalogItem.id === 'drill_crab') {
+        const sx = typeof pkt.sx === 'number' ? pkt.sx : (Number(pkt.x) || 0);
+        const sy = typeof pkt.sy === 'number' ? pkt.sy : (Number(pkt.by) || WORLD_H / 2);
+        const crabAgeSec = (Number(pkt.ca) || 0) + effDt;
+        const cp = computeDrillCrabPose(pkt.fid, sx, sy, crabAgeSec);
+        return {
+            baseX: cp.x,
+            baseY: cp.y,
+            heading: cp.velAngle,
+            turnRate: 0,
+            isFreeSwim: true,
+            dir: cp.dir,
+            x: cp.x,
+            y: cp.y,
+            vx: cp.vx,
+            vy: cp.vy,
+            velAngle: cp.velAngle,
+            crabAgeSec,
+            crabStartX: sx,
+            crabStartY: sy
+        };
+    }
 
     const speed = Number(pkt.sp) || 1.2;
     const dir = Number(pkt.d) === -1 ? -1 : 1;
@@ -525,7 +635,7 @@ function spawnFishFromNetwork(pkt, silentBossBanner = false, snapTimestampMs = 0
             armor: chosen.armor || 0.3,
             reward: pkt.rw || chosen.reward,
             rewardFormatted: formattedReward,
-            bossTagText: `👑 ${chosen.name} (+${formattedReward} XU)`,
+            bossTagText: `👑 ${chosen.name}`,
             exp: pkt.exp || chosen.exp,
             primary: chosen.primary,
             secondary: chosen.secondary,
@@ -548,7 +658,7 @@ function spawnFishFromNetwork(pkt, silentBossBanner = false, snapTimestampMs = 0
             bossWarningBanner = {
                 alpha: 1.0,
                 text: `⚠️ ĐẠI BOSS XUẤT HIỆN: ${chosen.name} ⚠️`,
-                subtext: `BÀN 4 NGƯỜI • AI HẠ GỤC BOSS NHẬN TRỌN +${formattedReward} XU!`,
+                subtext: `THƯỞNG NGẪU NHIÊN THEO MỨC ĐẠN • ĐỈNH KHUNG NỔ MƯA XU TRÀN BÀN!`,
                 color: chosen.primary
             };
         }
@@ -582,7 +692,12 @@ function spawnFishFromNetwork(pkt, silentBossBanner = false, snapTimestampMs = 0
         armor: chosen.armor || 0.1,
         reward: scaledReward,
         rewardFormatted: formatFishReward(scaledReward),
-        specialTag: chosen.tier === 'special' ? `★ ${chosen.name.toUpperCase()} ★` : '',
+        specialTag: chosen.tier === 'special'
+            ? (chosen.id === 'drill_crab' ? '🦀 BOSS PHỤ • CUA MÁY KHOAN' : `★ ${chosen.name.toUpperCase()} ★`)
+            : '',
+        crabAgeSec: pred.crabAgeSec || 0,
+        crabStartX: typeof pred.crabStartX === 'number' ? pred.crabStartX : pred.baseX,
+        crabStartY: typeof pred.crabStartY === 'number' ? pred.crabStartY : pred.baseY,
         exp: pkt.exp || chosen.exp,
         primary: chosen.primary,
         secondary: chosen.secondary,
@@ -717,10 +832,14 @@ function spawnRegularOrLargeFish(spreadAcrossScreen = false) {
     const waveFreq = 0.0018 + Math.random() * 0.0013;
     const waveOffset = Math.random() * Math.PI * 2;
     const dir = Math.cos(spawn.heading) >= 0 ? 1 : -1;
-    const pose = computeFishPoseFromBase(
-        spawn.startX, spawn.startY, spawn.heading, speedVal,
-        waveAmp, waveFreq, waveOffset, true, dir, 1.0, nowMs
-    );
+    const isDrillCrab = chosen.id === 'drill_crab';
+    const initCrabAge = isDrillCrab ? (spreadAcrossScreen ? 4.2 : 0) : 0;
+    const pose = isDrillCrab
+        ? computeDrillCrabPose(nextFishUid, spawn.startX, spawn.startY, initCrabAge)
+        : computeFishPoseFromBase(
+            spawn.startX, spawn.startY, spawn.heading, speedVal,
+            waveAmp, waveFreq, waveOffset, true, dir, 1.0, nowMs
+        );
 
     const newFish = {
         fid: nextFishUid++,
@@ -730,11 +849,14 @@ function spawnRegularOrLargeFish(spreadAcrossScreen = false) {
         tier: chosen.tier,
         x: pose.x,
         y: pose.y,
-        baseX: spawn.startX,
-        baseY: spawn.startY,
-        dir,
-        heading: spawn.heading,
-        turnRate: spawn.turnRate,
+        baseX: isDrillCrab ? pose.x : spawn.startX,
+        baseY: isDrillCrab ? pose.y : spawn.startY,
+        crabStartX: spawn.startX,
+        crabStartY: spawn.startY,
+        crabAgeSec: initCrabAge,
+        dir: isDrillCrab ? pose.dir : dir,
+        heading: isDrillCrab ? pose.velAngle : spawn.heading,
+        turnRate: isDrillCrab ? 0 : spawn.turnRate,
         isFreeSwim: true,
         vx: pose.vx,
         vy: pose.vy,
@@ -747,7 +869,9 @@ function spawnRegularOrLargeFish(spreadAcrossScreen = false) {
         armor: chosen.armor || 0.1,
         reward: scaledReward,
         rewardFormatted: formatFishReward(scaledReward),
-        specialTag: chosen.tier === 'special' ? `★ ${chosen.name.toUpperCase()} ★` : '',
+        specialTag: chosen.tier === 'special'
+            ? (isDrillCrab ? '🦀 BOSS PHỤ • CUA MÁY KHOAN' : `★ ${chosen.name.toUpperCase()} ★`)
+            : '',
         exp: chosen.exp,
         primary: chosen.primary,
         secondary: chosen.secondary,
@@ -798,8 +922,10 @@ function spawnBoss(forceSpecificIndex = null, fromHostRequest = false, customSta
     const scaledReward = Math.round(chosen.reward);
     const formattedReward = formatFishReward(scaledReward);
     const nowMs = getRoomServerMs();
-    const waveAmp = 15 + Math.random() * 12;
-    const waveFreq = 0.0014;
+    const isDragon = chosen.id === 'boss_sea_dragon';
+    // Hải Vương Rồng Vàng lượn đường chữ S uyển chuyển, rộng & oai phong hơn hẳn các Boss khác
+    const waveAmp = isDragon ? (50 + Math.random() * 12) : (16 + Math.random() * 12);
+    const waveFreq = isDragon ? 0.00115 : 0.0014;
     const waveOffset = Math.random() * Math.PI * 2;
     const pose = computeFishPoseFromBase(
         startX, yPos, heading, chosen.speed,
@@ -831,7 +957,7 @@ function spawnBoss(forceSpecificIndex = null, fromHostRequest = false, customSta
         armor: chosen.armor || 0.3,
         reward: scaledReward,
         rewardFormatted: formattedReward,
-        bossTagText: `👑 ${chosen.name} (+${formattedReward} XU)`,
+        bossTagText: `👑 ${chosen.name}`,
         exp: chosen.exp,
         primary: chosen.primary,
         secondary: chosen.secondary,
@@ -855,7 +981,7 @@ function spawnBoss(forceSpecificIndex = null, fromHostRequest = false, customSta
         bossWarningBanner = {
             alpha: 1.0,
             text: `⚠️ ĐẠI BOSS XUẤT HIỆN: ${chosen.name} ⚠️`,
-            subtext: `GIÁP CỨNG • AI KẾT LIỄU BOSS NHẬN TRỌN +${formattedReward} XU!`,
+            subtext: `THƯỞNG NGẪU NHIÊN THEO MỨC ĐẠN • ĐỈNH KHUNG NỔ MƯA XU TRÀN BÀN!`,
             color: chosen.primary
         };
     }
@@ -891,11 +1017,11 @@ function clearPendingFormationTimers() {
     stageFormationTimers = [];
 }
 
-// Khi chuyển màn: đẩy cá thường cũ bơi nhanh ra khỏi khung (giữ nguyên Boss đang đánh dở)
+// Khi chuyển màn: đẩy cá thường cũ bơi nhanh ra khỏi khung (giữ nguyên Đại Boss & Boss Phụ Cua Máy Khoan đang tuần giữa bàn)
 function beginStageTransitionFishClear(roomNowMs = getRoomServerMs()) {
     for (let i = 0; i < fishes.length; i++) {
         const f = fishes[i];
-        if (!f || f.isDead || f.tier === 'boss') continue;
+        if (!f || f.isDead || f.tier === 'boss' || f.type === 'drill_crab') continue;
         f.turnRate = 0;
         f.waveAmp = 0;
         f.hasEnteredArena = true;
@@ -954,7 +1080,7 @@ function spawnFormationFish(speciesId, x, y, heading, speed, waveAmp, waveFreq, 
         isDead: false,
         spawnedLocalAt: performance.now(),
         specialTag: isSpecial
-            ? (chosen.id === 'drill_crab' ? '⚙️ MŨI KHOAN' : (chosen.id === 'lightning_fish' ? '⚡ SÉT CHUỖI' : '☢️ BOM TOÀN BÀN'))
+            ? (chosen.id === 'drill_crab' ? '🦀 BOSS PHỤ • CUA MÁY KHOAN' : (chosen.id === 'lightning_fish' ? '⚡ LƯƠN ĐIỆN CAO ÁP' : '☢️ BOM TOÀN BÀN'))
             : ''
     };
     fishes.push(newFish);
@@ -1159,7 +1285,7 @@ function triggerSpecialFishMechanic(fish, ownerId = null, ownerNick = '') {
             sendSpecialBlastToServer(fish.fid, blastTargets);
         }
 
-        addFloatingText(fish.x, fish.y - 25, `⚡ SÉT LAN (${struckCount} MỤC TIÊU)!`, '#facc15', 1.15);
+        addFloatingText(fish.x, fish.y - 25, `⚡ LƯƠN ĐIỆN PHÓNG SÉT (${struckCount} MỤC TIÊU)!`, '#facc15', 1.15);
 
     } else if (fish.type === 'nuke_fish') {
         sound.playSwitchLevel();
@@ -1461,7 +1587,7 @@ function updateAndDrawActiveDrills(dtMs = 16.67, step60 = 1) {
 // - fit: chiều dài hiển thị = f.size * fit (hitbox vẫn là f.size * 0.88 như cũ).
 // =========================================================
 const FISH_SPRITE_BASE = 'images/fish_sprites/';
-const FISH_SPRITE_VERSION = '23';
+const FISH_SPRITE_VERSION = '25';
 const FISH_SPRITE_DEFS = {
     fish1:  { w: 55,  h: 37,  swim: [0, 3], capture: [4, 7],  regX: 35,  regY: 12,  cx: 30,    cy: 13,    len: 48,  fit: 2.2 },
     fish2:  { w: 78,  h: 64,  swim: [0, 3], capture: [4, 7],  regX: 58,  regY: 20,  cx: 42.5,  cy: 23,    len: 69,  fit: 2.2 },
@@ -1474,8 +1600,10 @@ const FISH_SPRITE_DEFS = {
     fish9:  { w: 166, h: 183, swim: [0, 7], capture: [8, 11], regX: 120, regY: 70,  cx: 93,    cy: 76,    len: 140, fit: 2.0 },
     fish10: { w: 178, h: 187, swim: [0, 5], capture: [6, 9],  regX: 100, regY: 80,  cx: 95.5,  cy: 75,    len: 159, fit: 2.0 },
     shark1: { w: 509, h: 270, swim: [0, 7], capture: [8, 11], regX: 350, regY: 130, cx: 259.5, cy: 125,   len: 495, fit: 2.6 },
-    boss_megalodon:  { w: 600, h: 351, swim: [0, 0], capture: [0, 0], cx: 300, cy: 175.5, len: 600, fit: 2.75, undulate: true, waveAmp: 22, waveFreq: 3.1, waveSpeed: 0.0058 },
-    boss_sea_dragon: { w: 640, h: 399, swim: [0, 0], capture: [0, 0], cx: 320, cy: 199.5, len: 640, fit: 2.95, undulate: true, waveAmp: 26, waveFreq: 3.5, waveSpeed: 0.0054 }
+    boss_kraken:           { w: 620, h: 311, swim: [0, 0], capture: [0, 0], cx: 310, cy: 155.5, len: 620, fit: 2.85, undulate: true, undulateStyle: 'kraken', waveAmp: 24, waveFreq: 3.4, waveSpeed: 0.0058 },
+    boss_megalodon:        { w: 600, h: 351, swim: [0, 0], capture: [0, 0], cx: 300, cy: 175.5, len: 600, fit: 2.75, undulate: true, undulateStyle: 'shark',  waveAmp: 22, waveFreq: 3.1, waveSpeed: 0.0058 },
+    boss_leviathan_turtle: { w: 600, h: 427, swim: [0, 0], capture: [0, 0], cx: 300, cy: 213.5, len: 600, fit: 2.58, undulate: true, undulateStyle: 'turtle', waveAmp: 10, waveFreq: 2.4, waveSpeed: 0.0046 },
+    boss_sea_dragon:       { w: 640, h: 399, swim: [0, 0], capture: [0, 0], cx: 320, cy: 199.5, len: 640, fit: 3.15, undulate: true, undulateStyle: 'dragon', waveAmp: 31, waveFreq: 4.6, waveSpeed: 0.0049 }
 };
 
 // Map id loài -> sprite (phần tử thứ 2 là biến thể, chọn cố định theo fid để 4 máy thấy giống nhau)
@@ -1488,9 +1616,11 @@ const FISH_SPRITE_MAP = {
     hammerhead: ['shark1'],
     jelly_emperor: ['fish7'],
     jade_turtle: ['fish10'],
+    boss_kraken: ['boss_kraken'],
     boss_megalodon: ['boss_megalodon'],
+    boss_leviathan_turtle: ['boss_leviathan_turtle'],
     boss_sea_dragon: ['boss_sea_dragon']
-    // drill_crab, lightning_fish, nuke_fish, boss_kraken, boss_leviathan_turtle: giữ vector
+    // drill_crab (Boss Phụ Cua Máy Khoan), lightning_fish (Lươn Điện), nuke_fish: vẽ cơ khí / lươn điện động trực tiếp
 };
 
 function loadFishSpriteImage(file) {
@@ -1559,24 +1689,70 @@ function drawCreatureLabels(f) {
     }
 }
 
-// Cắt dọc sprite tĩnh thành nhiều lát theo trục X rồi uốn sóng sin tăng dần từ đầu (+X, t=0) về đuôi (t=1)
+// Cắt dọc sprite tĩnh thành nhiều lát theo trục X với chuyển động riêng cho từng Đại Boss:
+// - 'dragon' (Hải Vương Rồng Vàng): đầu rồng & sừng uy nghi giữ vững, toàn thân uốn lượn sóng chữ S truyền dọc sống lưng kèm phồng vảy 3D oai phong.
+// - 'turtle' (Kim Quy Thần Thú): mai vàng nguyên khối cứng cáp không bị méo, đầu rồng gật nhẹ & đuôi lửa phe phẩy.
+// - 'kraken' (Kraken Mực Tím): đầu giáp vững, dàn xúc tu phía sau uốn sóng mềm mại.
+// - 'shark' (Megalodon): thân trước chắc, đuôi quẫy lực mạnh.
 function drawUndulatingBossSlices(def, sc, phase, bank, ampOverride) {
-    const slices = window.arcadeIsMobileGame ? 10 : 14;
+    const style = def.undulateStyle || 'shark';
+    const slices = style === 'dragon'
+        ? (window.arcadeIsMobileGame ? 14 : 22)
+        : (window.arcadeIsMobileGame ? 10 : 14);
     const sw = def.w / slices;
     const dwSlice = sw * sc;
-    const dh = def.h * sc;
-    const dxBase = -def.cx * sc;
-    const dyBase = -def.cy * sc;
+    const dhBase = def.h * sc;
     const amp = typeof ampOverride === 'number' ? ampOverride : (def.waveAmp || 20);
     const freq = def.waveFreq || 3.2;
+    const dxBase = -def.cx * sc;
 
     for (let i = 0; i < slices; i++) {
         // t = 0 ở mũi đầu (+X), t = 1 ở chóp đuôi (trái, x = 0)
         const t = 1 - (i + 0.5) / slices;
-        const envelope = t * t;
-        const waveY = Math.sin(phase - t * freq) * (amp * envelope);
-        const turnBendY = bank * 18 * envelope;
-        const overlap = i < slices - 1 ? 1.15 : 0;
+        let waveY = 0;
+        let turnBendY = 0;
+        let scaleH = 1.0;
+
+        if (style === 'dragon') {
+            // Đầu rồng (t < 0.18) giữ vững oai vệ, chỉ nâng hạ nhẹ; từ cổ -> thân -> đuôi cuộn sóng chữ S dài uyển chuyển
+            const neckGate = t <= 0.16 ? 0 : (t >= 0.42 ? 1 : ((t - 0.16) / 0.26));
+            const smoothNeck = neckGate * neckGate * (3 - 2 * neckGate);
+            const dragonEnv = smoothNeck * (0.68 + 0.42 * t);
+            const headGlide = Math.sin(phase) * (amp * 0.16) * (1 - smoothNeck);
+            waveY = headGlide + Math.sin(phase - t * freq) * (amp * dragonEnv);
+            turnBendY = bank * 22 * smoothNeck * t;
+            // Co giãn khối lưng-bụng nhẹ theo pha sóng tạo chiều sâu cuộn mình 3D
+            scaleH = 1 + Math.cos(phase - t * freq) * 0.045 * smoothNeck;
+        } else if (style === 'turtle') {
+            // Mai rùa ở giữa (0.24..0.76) giữ cứng nguyên khối; chỉ gật nhẹ cổ/đầu và vẫy đuôi lửa
+            let env = 0;
+            if (t < 0.24) {
+                const u = (0.24 - t) / 0.24;
+                env = u * u * 0.45;
+            } else if (t > 0.76) {
+                const u = (t - 0.76) / 0.24;
+                env = u * u * 1.1;
+            }
+            waveY = Math.sin(phase - t * freq) * (amp * env);
+            // Nhịp bơi 4 chân chèo co giãn nhẹ ở vùng vây
+            if (t > 0.18 && t < 0.82) {
+                scaleH = 1 + Math.sin(phase * 1.15) * 0.024;
+            }
+        } else if (style === 'kraken') {
+            // Thân/đầu mực (t < 0.38) đầm chắc, dàn xúc tu (t >= 0.38) uốn dẻo mạnh dần về chóp
+            const tentGate = t <= 0.34 ? (t * 0.15) : (0.05 + Math.pow((t - 0.34) / 0.66, 1.45) * 1.15);
+            waveY = Math.sin(phase - t * freq) * (amp * tentGate);
+            turnBendY = bank * 16 * tentGate;
+            scaleH = t < 0.38 ? (1 + Math.sin(phase * 1.1) * 0.025) : 1;
+        } else {
+            const envelope = t * t;
+            waveY = Math.sin(phase - t * freq) * (amp * envelope);
+            turnBendY = bank * 18 * envelope;
+        }
+
+        const dh = dhBase * scaleH;
+        const dyBase = -def.cy * sc * scaleH;
+        const overlap = i < slices - 1 ? 1.25 : 0;
         ctx.drawImage(
             def.img,
             i * sw, 0, sw, def.h,
@@ -1615,10 +1791,31 @@ function drawCreatureSprite(f, roomNowMs) {
         ctx.fillStyle = lowHpWarning ? '#ef4444' : f.primary;
         ctx.globalAlpha = lowHpWarning
             ? (0.20 + Math.abs(Math.sin(roomNowMs * 0.008)) * 0.14)
-            : 0.13;
+            : (f.type === 'boss_sea_dragon' ? 0.17 : 0.13);
         ctx.beginPath();
         ctx.arc(0, 0, f.size * 1.18, 0, Math.PI * 2);
         ctx.fill();
+
+        // Vòng long khí hoàng kim xoay quanh Hải Vương Rồng Vàng tăng vẻ uy nghiêm Trùm Cuối
+        if (f.type === 'boss_sea_dragon') {
+            ctx.globalAlpha = 0.42;
+            ctx.strokeStyle = lowHpWarning ? '#fca5a5' : '#fde08d';
+            ctx.lineWidth = 2.0;
+            const orbR = f.size * 1.14;
+            const spinA = roomNowMs * 0.0016;
+            for (let k = 0; k < 3; k++) {
+                const a0 = spinA + (k * Math.PI * 2) / 3;
+                ctx.beginPath();
+                ctx.arc(0, 0, orbR, a0, a0 + 0.85);
+                ctx.stroke();
+                const px = Math.cos(a0 + 0.85) * orbR;
+                const py = Math.sin(a0 + 0.85) * orbR;
+                ctx.fillStyle = '#fffbeb';
+                ctx.beginPath();
+                ctx.arc(px, py, 3.6, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
         ctx.globalAlpha = 1.0;
     }
 
@@ -1753,13 +1950,15 @@ function drawCreature(f, roomNowMs) {
     ctx.save();
     ctx.translate(f.x, f.y);
 
-    // Xoay chuẩn theo vector vận tốc thực atan2(vy, vx) & lật bụng khi bơi sang trái để không lộn ngược
+    // Xoay chuẩn theo vector vận tốc thực atan2(vy, vx)
+    // Riêng Cua Máy Khoan & Lươn Điện vẽ góc nhìn Top-Down đối xứng nên không lật dọc (xoay 360 độ tự nhiên)
     const velAngle = typeof f.renderAngle === 'number'
         ? f.renderAngle
         : (typeof f.vx === 'number' && typeof f.vy === 'number'
             ? Math.atan2(f.vy, f.vx)
             : (f.dir === -1 ? Math.PI : 0));
-    const isFlippedY = Math.abs(velAngle) > Math.PI * 0.5;
+    const isTopDownSpecial = (f.type === 'drill_crab' || f.type === 'lightning_fish' || f.type === 'nuke_fish');
+    const isFlippedY = !isTopDownSpecial && Math.abs(velAngle) > Math.PI * 0.5;
     ctx.rotate(velAngle);
     if (isFlippedY) ctx.scale(1, -1);
 
@@ -1805,92 +2004,267 @@ function drawCreature(f, roomNowMs) {
     }
 
     if (f.type === 'drill_crab') {
-        ctx.strokeStyle = isFlashing ? '#ffffff' : '#facc15';
-        ctx.lineWidth = 3.5;
+        // =====================================================
+        // BOSS PHỤ: CUA MÁY KHOAN HẠNG NẶNG (VÁC THÁP KHOAN TRÊN LƯNG - TOP DOWN)
+        // =====================================================
+        // Hào quang Boss phụ dưới chân cua
+        ctx.fillStyle = '#f97316';
+        ctx.globalAlpha = 0.14;
         ctx.beginPath();
+        ctx.arc(0, 0, s * 1.16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+
+        // 1) 8 chân cua cơ khí 2 khớp bước nhịp nhàng hai bên sườn
         for (const side of [-1, 1]) {
-            for (let leg = -1; leg <= 1; leg++) {
-                const ly = side * s * 0.48;
-                const lx = leg * s * 0.26;
-                ctx.moveTo(lx, ly * 0.5);
-                ctx.lineTo(lx - 6, ly + side * Math.sin(phase * 1.4 + leg) * 5.5);
+            for (let leg = 0; leg < 4; leg++) {
+                const baseX = (0.28 - leg * 0.21) * s;
+                const baseY = side * s * 0.42;
+                const step = Math.sin(phase * 1.85 + leg * 1.55 + (side === 1 ? 0 : Math.PI)) * (s * 0.09);
+                const kneeX = baseX - leg * s * 0.04 + step * 0.6;
+                const kneeY = side * s * 0.78;
+                const tipX = kneeX - s * 0.14 + step;
+                const tipY = side * s * 0.98;
+
+                ctx.strokeStyle = isFlashing ? '#ffffff' : '#ea580c';
+                ctx.lineWidth = 4.6;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(baseX, baseY);
+                ctx.lineTo(kneeX, kneeY);
+                ctx.stroke();
+
+                ctx.strokeStyle = isFlashing ? '#ffffff' : '#facc15';
+                ctx.lineWidth = 3.0;
+                ctx.beginPath();
+                ctx.moveTo(kneeX, kneeY);
+                ctx.lineTo(tipX, tipY);
+                ctx.stroke();
             }
         }
-        ctx.stroke();
 
-        ctx.fillStyle = isFlashing ? '#ffffff' : f.primary;
-        ctx.beginPath();
-        ctx.ellipse(0, bodyBend * 0.25, s * 0.72, s * 0.58, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.lineWidth = 2.5;
+        // 2) 2 Càng Cua Bọc Giáp (Heavy Pincer Claws) kẹp phía trước (+X)
+        const pinch = Math.abs(Math.sin(phase * 1.2)) * 0.18;
+        for (const side of [-1, 1]) {
+            ctx.save();
+            ctx.translate(s * 0.46, side * s * 0.46);
+            ctx.rotate(side * (0.32 - pinch));
+            // Cánh tay càng
+            ctx.fillStyle = isFlashing ? '#ffffff' : '#c2410c';
+            ctx.strokeStyle = '#fde047';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.ellipse(s * 0.14, 0, s * 0.22, s * 0.13, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            // Mỏ càng trên & dưới
+            ctx.fillStyle = isFlashing ? '#ffffff' : '#f97316';
+            ctx.beginPath();
+            ctx.moveTo(s * 0.22, -side * s * 0.12);
+            ctx.quadraticCurveTo(s * 0.50, -side * s * 0.22, s * 0.56, -side * s * 0.03);
+            ctx.lineTo(s * 0.30, -side * s * 0.02);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(s * 0.22, side * s * 0.10);
+            ctx.quadraticCurveTo(s * 0.46, side * s * 0.16, s * 0.50, side * s * 0.03);
+            ctx.lineTo(s * 0.28, side * s * 0.02);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+        }
+
+        // 3) Mai Cua Bọc Thép Lục Giác (Armored Crab Carapace)
+        ctx.fillStyle = isFlashing ? '#ffffff' : '#9a3412';
         ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(s * 0.56, -s * 0.28);
+        ctx.lineTo(s * 0.24, -s * 0.64);
+        ctx.lineTo(-s * 0.34, -s * 0.58);
+        ctx.lineTo(-s * 0.58, -s * 0.24);
+        ctx.lineTo(-s * 0.58, s * 0.24);
+        ctx.lineTo(-s * 0.34, s * 0.58);
+        ctx.lineTo(s * 0.24, s * 0.64);
+        ctx.lineTo(s * 0.56, s * 0.28);
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
 
         if (!isFlashing) {
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+            ctx.fillStyle = '#ea580c';
             ctx.beginPath();
-            ctx.ellipse(s * 0.05, -s * 0.2 + bodyBend * 0.2, s * 0.45, s * 0.18, -0.1, 0, Math.PI * 2);
+            ctx.ellipse(-s * 0.02, 0, s * 0.42, s * 0.46, 0, 0, Math.PI * 2);
             ctx.fill();
         }
 
-        const drillSpin = Math.sin(phase * 2.4) * (s * 0.04);
-        ctx.fillStyle = isFlashing ? '#ffffff' : '#e2e8f0';
+        // 2 Mắt Cua cơ khí phát sáng xanh cyan ở mép trước mai
+        for (const side of [-1, 1]) {
+            ctx.fillStyle = '#0f172a';
+            ctx.beginPath();
+            ctx.arc(s * 0.54, side * s * 0.17, s * 0.08, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#38bdf8';
+            ctx.beginPath();
+            ctx.arc(s * 0.56, side * s * 0.17, s * 0.045, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // 4) THÁP MÁY KHOAN HẠNG NẶNG GẮN TRỰC TIẾP TRÊN LƯNG CUA (Swiveling Back-Mounted Drill)
+        const turretSwivel = Math.sin(animTime * 0.0024 + (f.waveOffset || 0)) * 0.30;
+        ctx.save();
+        ctx.rotate(turretSwivel);
+
+        // Đế xoay tròn bắt ốc vào giữa lưng cua
+        ctx.fillStyle = '#0f172a';
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2.0;
         ctx.beginPath();
-        ctx.moveTo(s * 0.5, -s * 0.28 + headNod * 0.5);
-        ctx.lineTo(s * 1.28, headNod + drillSpin);
-        ctx.lineTo(s * 0.5, s * 0.28 + headNod * 0.5);
+        ctx.arc(-s * 0.04, 0, s * 0.30, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Thân động cơ máy khoan phía sau trên lưng
+        ctx.fillStyle = isFlashing ? '#ffffff' : '#334155';
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.rect(-s * 0.38, -s * 0.20, s * 0.52, s * 0.40);
+        ctx.fill();
+        ctx.stroke();
+
+        // Lõi năng lượng plasma phát sáng trên thân khoan
+        ctx.fillStyle = '#00f2fe';
+        ctx.fillRect(-s * 0.28, -s * 0.08, s * 0.28, s * 0.16);
+        // Vạch cảnh báo vàng-đen
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(s * 0.04, -s * 0.22, s * 0.12, s * 0.44);
+
+        // Mũi khoan xoắn ốc khổng lồ nhô vượt ra phía trước lưng cua & xoay liên tục
+        const spinOffset = (animTime * 0.018) % 1;
+        ctx.fillStyle = isFlashing ? '#ffffff' : '#e2e8f0';
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(s * 0.16, -s * 0.23);
+        ctx.lineTo(s * 0.98, 0);
+        ctx.lineTo(s * 0.16, s * 0.23);
         ctx.closePath();
         ctx.fill();
-
-        ctx.strokeStyle = '#0284c7';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(s * 0.65, -s * 0.18 + drillSpin);
-        ctx.lineTo(s * 0.85, s * 0.18 + drillSpin);
-        ctx.moveTo(s * 0.9, -s * 0.1 - drillSpin);
-        ctx.lineTo(s * 1.05, s * 0.1 - drillSpin);
         ctx.stroke();
+
+        // Các rãnh xoắn ốc chạy dọc mũi khoan tạo hiệu ứng xoay 3D
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        for (let k = 0; k < 4; k++) {
+            const u = (k + spinOffset) / 4;
+            const x1 = s * (0.18 + u * 0.66);
+            const hw = s * 0.21 * (1 - u * 0.85);
+            ctx.moveTo(x1 - s * 0.06, -hw);
+            ctx.lineTo(x1 + s * 0.06, hw);
+        }
+        ctx.stroke();
+        ctx.restore();
 
     } else if (f.type === 'lightning_fish') {
-        // Đuôi vẫy lệch pha 3D
-        ctx.fillStyle = isFlashing ? '#ffffff' : '#facc15';
+        // =====================================================
+        // LƯƠN ĐIỆN CAO ÁP (SLITHERING ELECTRIC EEL - TOP DOWN)
+        // =====================================================
+        const segCount = window.arcadeIsMobileGame ? 11 : 15;
+        const eelLen = s * 2.55;
+        const headX = s * 1.15;
+        const spine = [];
+        for (let i = 0; i <= segCount; i++) {
+            const t = i / segCount; // 0 = đầu (+X), 1 = chóp đuôi (-X)
+            const px = headX - t * eelLen;
+            const amp = s * 0.32 * (0.12 + 0.88 * Math.pow(t, 1.15));
+            const py = Math.sin(phase * 1.45 - t * 5.2) * amp;
+            // Độ dày thân lươn thon dài từ đầu tới chóp đuôi nhọn
+            const radius = s * 0.23 * (t < 0.14 ? (0.72 + t * 2.0) : Math.max(0.08, 1 - Math.pow((t - 0.14) / 0.86, 1.25)));
+            spine.push({ x: px, y: py, r: radius, t });
+        }
+
+        // 1) Vây dải lụa (Ribbon Fin) mờ chạy dọc nửa sau thân lươn
+        ctx.fillStyle = isFlashing ? '#ffffff' : 'rgba(56, 189, 248, 0.38)';
         ctx.beginPath();
-        ctx.moveTo(-s * 0.72, bodyBend * 0.65);
-        ctx.lineTo(-s * 1.4, -s * 0.52 + tailSwing);
-        ctx.lineTo(-s * 1.12, tailSwing * 0.45);
-        ctx.lineTo(-s * 1.4, s * 0.52 + tailSwing);
+        for (let i = 2; i <= segCount; i++) {
+            const pt = spine[i];
+            const finW = pt.r * 1.75 + Math.sin(phase * 2.2 - i * 0.6) * 2.2;
+            if (i === 2) ctx.moveTo(pt.x, pt.y - finW);
+            else ctx.lineTo(pt.x, pt.y - finW);
+        }
+        for (let i = segCount; i >= 2; i--) {
+            const pt = spine[i];
+            const finW = pt.r * 1.75 - Math.sin(phase * 2.2 - i * 0.6) * 2.2;
+            ctx.lineTo(pt.x, pt.y + finW);
+        }
         ctx.closePath();
         ctx.fill();
 
-        // Thân uốn cong theo sóng sống lưng
-        ctx.fillStyle = isFlashing ? '#ffffff' : f.primary;
+        // 2) Thân Lươn Điện uốn lượn mềm mại
+        ctx.fillStyle = isFlashing ? '#ffffff' : '#0369a1';
+        ctx.strokeStyle = isFlashing ? '#ffffff' : '#00f2fe';
+        ctx.lineWidth = 2.0;
         ctx.beginPath();
-        ctx.moveTo(s * 0.92, headNod);
-        ctx.quadraticCurveTo(s * 0.1, -s * 0.48 + bodyBend * 0.55, -s * 0.82, bodyBend * 0.7);
-        ctx.quadraticCurveTo(s * 0.1, s * 0.48 + bodyBend * 0.55, s * 0.92, headNod);
+        for (let i = 0; i <= segCount; i++) {
+            const pt = spine[i];
+            if (i === 0) ctx.moveTo(pt.x + pt.r * 0.9, pt.y);
+            ctx.lineTo(pt.x, pt.y - pt.r);
+        }
+        ctx.lineTo(spine[segCount].x - 4, spine[segCount].y);
+        for (let i = segCount; i >= 0; i--) {
+            const pt = spine[i];
+            ctx.lineTo(pt.x, pt.y + pt.r);
+        }
         ctx.closePath();
         ctx.fill();
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = '#fef08a';
         ctx.stroke();
 
+        // 3) Sống lưng phát quang cyan + hàng tế bào phát điện vàng-trắng dọc thân
         if (!isFlashing) {
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+            ctx.strokeStyle = '#67e8f9';
+            ctx.lineWidth = s * 0.10;
+            ctx.lineCap = 'round';
             ctx.beginPath();
-            ctx.ellipse(s * 0.15, -s * 0.16 + bodyBend * 0.35, s * 0.45, s * 0.1, 0, 0, Math.PI * 2);
+            for (let i = 0; i <= segCount - 1; i++) {
+                if (i === 0) ctx.moveTo(spine[i].x, spine[i].y);
+                else ctx.lineTo(spine[i].x, spine[i].y);
+            }
+            ctx.stroke();
+
+            ctx.fillStyle = '#fef08a';
+            for (let i = 1; i < segCount - 1; i += 2) {
+                const pt = spine[i];
+                ctx.beginPath();
+                ctx.arc(pt.x, pt.y - pt.r * 0.52, Math.max(1.4, pt.r * 0.24), 0, Math.PI * 2);
+                ctx.arc(pt.x, pt.y + pt.r * 0.52, Math.max(1.4, pt.r * 0.24), 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        // 4) Đầu lươn + 2 mắt sáng & râu cảm biến điện
+        const hd = spine[0];
+        ctx.fillStyle = '#fef08a';
+        for (const side of [-1, 1]) {
+            ctx.beginPath();
+            ctx.arc(hd.x + hd.r * 0.15, hd.y + side * hd.r * 0.58, s * 0.055, 0, Math.PI * 2);
             ctx.fill();
         }
 
-        ctx.fillStyle = '#facc15';
+        // 5) Hồ quang tia sét zích-zắc nhảy dọc sống lưng Lươn Điện
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.moveTo(s * 0.35, -s * 0.18 + bodyBend * 0.3);
-        ctx.lineTo(-s * 0.05, s * 0.02 + bodyBend * 0.4);
-        ctx.lineTo(s * 0.1, s * 0.05 + bodyBend * 0.4);
-        ctx.lineTo(-s * 0.35, s * 0.2 + bodyBend * 0.5);
-        ctx.lineTo(s * 0.05, -s * 0.02 + bodyBend * 0.4);
-        ctx.lineTo(-s * 0.1, -s * 0.06 + bodyBend * 0.4);
-        ctx.closePath();
-        ctx.fill();
+        for (let i = 0; i <= segCount; i += 2) {
+            const pt = spine[i];
+            const jitter = ((i % 4 === 0) ? 1 : -1) * Math.sin(animTime * 0.03 + i) * (pt.r * 1.15 + 3);
+            if (i === 0) ctx.moveTo(pt.x, pt.y);
+            else ctx.lineTo(pt.x, pt.y + jitter);
+        }
+        ctx.stroke();
 
     } else if (f.type === 'nuke_fish') {
         const spin = animTime * 0.0022;

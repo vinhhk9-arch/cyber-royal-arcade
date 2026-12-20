@@ -75,7 +75,7 @@
             },
 
             // Ngưỡng bảo vệ âm quỹ (ghi nhận âm/dương tự điều tiết nhưng không bao giờ vỡ quỹ)
-            maxDeficitLargeAndBoss: -6000,  // Cá lớn / Cá đặc biệt / Boss chỉ nổ khi (Pool - Reward >= -6000)
+            maxDeficitLargeAndBoss: -18000, // Mở rộng ngưỡng âm tạm thời cho trường hợp Boss nổ max khoảng dao động ở đạn lớn
             maxDeficitSmallMedium: -14000,  // Cá nhỏ / trung luôn cho nổ mượt tới ngưỡng đệm sâu để không bao giờ "đứng hình"
             logEveryNShots: 250             // Ghi log định kỳ trên server mỗi 250 phát bắn + mỗi lần đổi pha / nổ Boss
         },
@@ -148,8 +148,8 @@
             angel:                 { catIdx: 1, isBoss: false, tier: 'small',   multiplier: 4,   directMultiplier: 4,   blastMultiplier: 0,  baseHp: 140,   weight: 15 },
             // Cá trung (medium)
             puffer:                { catIdx: 2, isBoss: false, tier: 'medium',  multiplier: 8,   directMultiplier: 8,   blastMultiplier: 0,  baseHp: 280,   weight: 11 },
-            // Cá đặc biệt (special)
-            drill_crab:            { catIdx: 3, isBoss: false, tier: 'special', multiplier: 32,  directMultiplier: 22,  blastMultiplier: 10, baseHp: 1100,  weight: 6.5 },
+            // Cá đặc biệt & Boss phụ
+            drill_crab:            { catIdx: 3, isBoss: false, tier: 'special', multiplier: 45,  directMultiplier: 33,  blastMultiplier: 12, baseHp: 1550,  weight: 4.2 },
             lightning_fish:        { catIdx: 4, isBoss: false, tier: 'special', multiplier: 28,  directMultiplier: 20,  blastMultiplier: 8,  baseHp: 960,   weight: 7 },
             nuke_fish:             { catIdx: 5, isBoss: false, tier: 'special', multiplier: 55,  directMultiplier: 38,  blastMultiplier: 17, baseHp: 1900,  weight: 2.5 },
             // Cá lớn (large)
