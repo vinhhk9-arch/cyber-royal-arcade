@@ -40,9 +40,9 @@
                 5: 80
             },
             skillCosts: {
-                freeze: 300,
-                laser: 600,
-                electric: 1200
+                freeze: 500,
+                laser: 1200,
+                electric: 1800
             },
             aoeDistribution: {
                 maxBulletTargets: 4,     // Tối đa 4 cá trong 1 lưới nổ

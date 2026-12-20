@@ -33,7 +33,7 @@ values (
       "weapons": {
         "referenceBossBulletCost": 80,
         "turretCosts": { "1": 5, "2": 12, "3": 25, "4": 45, "5": 80 },
-        "skillCosts": { "freeze": 300, "laser": 600, "electric": 1200 },
+        "skillCosts": { "freeze": 500, "laser": 1200, "electric": 1800 },
         "aoeDistribution": {
           "maxBulletTargets": 4,
           "primaryWeight": 0.68,

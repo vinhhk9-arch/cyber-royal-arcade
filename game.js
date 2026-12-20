@@ -180,12 +180,44 @@ class SoundManager {
     constructor() {
         this.enabled = true;
         this.ctx = null;
+        this.shootBus = null;
+        this.puffNoiseBuffer = null;
     }
 
     init() {
         if (!this.ctx) {
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
-            if (AudioCtx) this.ctx = new AudioCtx();
+            if (AudioCtx) {
+                this.ctx = new AudioCtx();
+                // Limiter dùng chung cho tiếng súng thường để bắn liên thanh không vỡ/dội ồn
+                try {
+                    const comp = this.ctx.createDynamicsCompressor();
+                    comp.threshold.value = -14;
+                    comp.knee.value = 12;
+                    comp.ratio.value = 6;
+                    comp.attack.value = 0.004;
+                    comp.release.value = 0.12;
+                    const master = this.ctx.createGain();
+                    master.gain.value = 0.85;
+                    comp.connect(master);
+                    master.connect(this.ctx.destination);
+                    this.shootBus = comp;
+                } catch (_) {
+                    this.shootBus = this.ctx.destination;
+                }
+                // Buffer white noise ngắn 0.06s tái sử dụng cho lớp hơi gió (air puff)
+                try {
+                    const len = Math.max(1, Math.floor(this.ctx.sampleRate * 0.06));
+                    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+                    const data = buf.getChannelData(0);
+                    for (let i = 0; i < len; i++) {
+                        data[i] = Math.random() * 2 - 1;
+                    }
+                    this.puffNoiseBuffer = buf;
+                } catch (_) {
+                    this.puffNoiseBuffer = null;
+                }
+            }
         }
         if (this.ctx && this.ctx.state === 'suspended') {
             this.ctx.resume().catch(() => {});
@@ -200,30 +232,104 @@ class SoundManager {
             const gain = this.ctx.createGain();
 
             if (isElectric) {
-                osc.type = 'sawtooth';
-                osc.frequency.setValueAtTime(920, now);
-                osc.frequency.exponentialRampToValueAtTime(180, now + 0.11);
-                gain.gain.setValueAtTime(0.11, now);
-                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
-            } else if (level === 5) {
-                osc.type = 'sawtooth';
-                osc.frequency.setValueAtTime(240, now);
-                osc.frequency.exponentialRampToValueAtTime(38, now + 0.22);
-                gain.gain.setValueAtTime(0.16, now);
-                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-            } else {
-                const types = ['triangle', 'square', 'sawtooth', 'sawtooth'];
-                osc.type = types[(level - 1) % types.length];
-                const baseFreq = 540 - level * 65;
-                osc.frequency.setValueAtTime(baseFreq, now);
-                osc.frequency.exponentialRampToValueAtTime(65, now + 0.12);
-                gain.gain.setValueAtTime(0.08 + level * 0.012, now);
-                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+                // Âm bắn đạn điện: triangle + sine qua lọc low-pass, soft attack 5ms (êm, không gắt)
+                const bus = this.shootBus || this.ctx.destination;
+                const eFilter = this.ctx.createBiquadFilter();
+                eFilter.type = 'lowpass';
+                eFilter.frequency.setValueAtTime(1200, now);
+                eFilter.frequency.exponentialRampToValueAtTime(340, now + 0.095);
+                eFilter.Q.setValueAtTime(1.0, now);
+                eFilter.connect(bus);
+
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(680, now);
+                osc.frequency.exponentialRampToValueAtTime(230, now + 0.05);
+                osc.frequency.exponentialRampToValueAtTime(390, now + 0.095);
+                gain.gain.setValueAtTime(0.001, now);
+                gain.gain.linearRampToValueAtTime(0.068, now + 0.005);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+                osc.connect(gain);
+                gain.connect(eFilter);
+                osc.start(now);
+                osc.stop(now + 0.1);
+
+                const sub = this.ctx.createOscillator();
+                const subGain = this.ctx.createGain();
+                sub.type = 'sine';
+                sub.frequency.setValueAtTime(340, now);
+                sub.frequency.exponentialRampToValueAtTime(140, now + 0.09);
+                subGain.gain.setValueAtTime(0.001, now);
+                subGain.gain.linearRampToValueAtTime(0.025, now + 0.005);
+                subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+                sub.connect(subGain);
+                subGain.connect(eFilter);
+                sub.start(now);
+                sub.stop(now + 0.095);
+                return;
             }
+
+            // 5 cấp súng thường: kiểu súng hơi / giảm thanh ("pụp" trầm ấm, soft attack 5ms, lọc low-pass)
+            const lvIdx = Math.max(0, Math.min(4, (Number(level) || 1) - 1));
+            const presets = [
+                { type: 'sine',     fStart: 290, fEnd: 95, cutoff: 750, dur: 0.085, bodyGain: 0.085, puffGain: 0.022, puffDur: 0.025 },
+                { type: 'sine',     fStart: 250, fEnd: 82, cutoff: 640, dur: 0.095, bodyGain: 0.092, puffGain: 0.025, puffDur: 0.030 },
+                { type: 'triangle', fStart: 215, fEnd: 70, cutoff: 520, dur: 0.110, bodyGain: 0.098, puffGain: 0.028, puffDur: 0.035 },
+                { type: 'triangle', fStart: 180, fEnd: 58, cutoff: 410, dur: 0.125, bodyGain: 0.105, puffGain: 0.032, puffDur: 0.040 },
+                { type: 'sine',     fStart: 145, fEnd: 44, cutoff: 300, dur: 0.145, bodyGain: 0.115, puffGain: 0.036, puffDur: 0.045, subPunch: true }
+            ];
+            const p = presets[lvIdx];
+            const bus = this.shootBus || this.ctx.destination;
+            const attack = 0.005;
+
+            const filter = this.ctx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(p.cutoff, now);
+            filter.Q.setValueAtTime(0.9, now);
+            filter.connect(bus);
+
+            // Thân âm trầm ("pụp")
+            osc.type = p.type;
+            osc.frequency.setValueAtTime(p.fStart, now);
+            osc.frequency.exponentialRampToValueAtTime(p.fEnd, now + p.dur);
+
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(p.bodyGain, now + attack);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + p.dur);
+
             osc.connect(gain);
-            gain.connect(this.ctx.destination);
+            gain.connect(filter);
             osc.start(now);
-            osc.stop(now + 0.22);
+            osc.stop(now + p.dur + 0.01);
+
+            // Lớp trầm phụ nhẹ riêng cho pháo cấp 5 để tăng độ đầm tay
+            if (p.subPunch) {
+                const subOsc = this.ctx.createOscillator();
+                const subGain = this.ctx.createGain();
+                subOsc.type = 'triangle';
+                subOsc.frequency.setValueAtTime(p.fStart * 0.65, now);
+                subOsc.frequency.exponentialRampToValueAtTime(34, now + p.dur);
+                subGain.gain.setValueAtTime(0.001, now);
+                subGain.gain.linearRampToValueAtTime(0.055, now + attack);
+                subGain.gain.exponentialRampToValueAtTime(0.001, now + p.dur);
+                subOsc.connect(subGain);
+                subGain.connect(filter);
+                subOsc.start(now);
+                subOsc.stop(now + p.dur + 0.01);
+            }
+
+            // Lớp hơi gió cực ngắn (filtered white noise nhẹ)
+            if (this.puffNoiseBuffer) {
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = this.puffNoiseBuffer;
+                const nGain = this.ctx.createGain();
+                nGain.gain.setValueAtTime(0.001, now);
+                nGain.gain.linearRampToValueAtTime(p.puffGain, now + 0.004);
+                nGain.gain.exponentialRampToValueAtTime(0.001, now + p.puffDur);
+                noise.connect(nGain);
+                nGain.connect(filter);
+                noise.start(now);
+                noise.stop(now + p.puffDur + 0.01);
+            }
         } catch (_) {}
     }
 
@@ -250,36 +356,99 @@ class SoundManager {
     playLaserAimReady() {
         if (!this.enabled || !this.ctx) return;
         try {
+            // Tiếng tụ khí Kamehameha: sine + triangle dâng trầm ấm qua lọc lowpass
             const now = this.ctx.currentTime;
-            const osc = this.ctx.createOscillator();
-            const gain = this.ctx.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(440, now);
-            osc.frequency.linearRampToValueAtTime(880, now + 0.18);
-            gain.gain.setValueAtTime(0.12, now);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
-            osc.connect(gain);
-            gain.connect(this.ctx.destination);
-            osc.start(now);
-            osc.stop(now + 0.2);
+            const bus = this.shootBus || this.ctx.destination;
+            const filter = this.ctx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(1100, now);
+            filter.Q.setValueAtTime(1.1, now);
+            filter.connect(bus);
+
+            const osc1 = this.ctx.createOscillator();
+            const g1 = this.ctx.createGain();
+            osc1.type = 'sine';
+            osc1.frequency.setValueAtTime(220, now);
+            osc1.frequency.exponentialRampToValueAtTime(620, now + 0.42);
+            g1.gain.setValueAtTime(0.001, now);
+            g1.gain.linearRampToValueAtTime(0.095, now + 0.06);
+            g1.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+            osc1.connect(g1);
+            g1.connect(filter);
+            osc1.start(now);
+            osc1.stop(now + 0.46);
+
+            const osc2 = this.ctx.createOscillator();
+            const g2 = this.ctx.createGain();
+            osc2.type = 'triangle';
+            osc2.frequency.setValueAtTime(330, now);
+            osc2.frequency.exponentialRampToValueAtTime(760, now + 0.42);
+            g2.gain.setValueAtTime(0.001, now);
+            g2.gain.linearRampToValueAtTime(0.042, now + 0.08);
+            g2.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+            osc2.connect(g2);
+            g2.connect(filter);
+            osc2.start(now);
+            osc2.stop(now + 0.45);
         } catch (_) {}
     }
 
     playLaserBlast() {
         if (!this.enabled || !this.ctx) return;
         try {
+            // Tiếng phóng Kamehameha oai phong: sub-bass trầm hùng + luồng năng lượng lọc lowpass + hơi nổ
             const now = this.ctx.currentTime;
-            const osc = this.ctx.createOscillator();
-            const gain = this.ctx.createGain();
-            osc.type = 'sawtooth';
-            osc.frequency.setValueAtTime(720, now);
-            osc.frequency.linearRampToValueAtTime(95, now + 0.8);
-            gain.gain.setValueAtTime(0.2, now);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
-            osc.connect(gain);
-            gain.connect(this.ctx.destination);
-            osc.start(now);
-            osc.stop(now + 0.85);
+            const bus = this.shootBus || this.ctx.destination;
+            const dur = 1.1;
+
+            const filter = this.ctx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(1500, now);
+            filter.frequency.exponentialRampToValueAtTime(380, now + dur);
+            filter.Q.setValueAtTime(1.0, now);
+            filter.connect(bus);
+
+            // Sub-bass trầm hùng
+            const sub = this.ctx.createOscillator();
+            const subG = this.ctx.createGain();
+            sub.type = 'sine';
+            sub.frequency.setValueAtTime(110, now);
+            sub.frequency.exponentialRampToValueAtTime(42, now + dur);
+            subG.gain.setValueAtTime(0.001, now);
+            subG.gain.linearRampToValueAtTime(0.22, now + 0.015);
+            subG.gain.exponentialRampToValueAtTime(0.001, now + dur);
+            sub.connect(subG);
+            subG.connect(filter);
+            sub.start(now);
+            sub.stop(now + dur + 0.02);
+
+            // Luồng năng lượng (triangle mượt thay sawtooth thô)
+            const beam = this.ctx.createOscillator();
+            const beamG = this.ctx.createGain();
+            beam.type = 'triangle';
+            beam.frequency.setValueAtTime(520, now);
+            beam.frequency.exponentialRampToValueAtTime(160, now + dur);
+            beamG.gain.setValueAtTime(0.001, now);
+            beamG.gain.linearRampToValueAtTime(0.11, now + 0.012);
+            beamG.gain.exponentialRampToValueAtTime(0.001, now + dur);
+            beam.connect(beamG);
+            beamG.connect(filter);
+            beam.start(now);
+            beam.stop(now + dur + 0.02);
+
+            // Hơi nổ năng lượng đầu chưởng (tái sử dụng puffNoiseBuffer)
+            if (this.puffNoiseBuffer) {
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = this.puffNoiseBuffer;
+                const nG = this.ctx.createGain();
+                nG.gain.setValueAtTime(0.001, now);
+                nG.gain.linearRampToValueAtTime(0.075, now + 0.008);
+                nG.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+                noise.connect(nG);
+                nG.connect(filter);
+                noise.start(now);
+                noise.stop(now + 0.065);
+            }
         } catch (_) {}
     }
 
@@ -287,17 +456,39 @@ class SoundManager {
         if (!this.enabled || !this.ctx) return;
         try {
             const now = this.ctx.currentTime;
+            const bus = this.shootBus || this.ctx.destination;
+            const filter = this.ctx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(1350, now);
+            filter.frequency.exponentialRampToValueAtTime(360, now + 0.09);
+            filter.Q.setValueAtTime(1.0, now);
+            filter.connect(bus);
+
             const osc = this.ctx.createOscillator();
             const gain = this.ctx.createGain();
-            osc.type = 'square';
-            osc.frequency.setValueAtTime(1250, now);
-            osc.frequency.exponentialRampToValueAtTime(240, now + 0.08);
-            gain.gain.setValueAtTime(0.08, now);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(960, now);
+            osc.frequency.exponentialRampToValueAtTime(280, now + 0.09);
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.062, now + 0.005);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
             osc.connect(gain);
-            gain.connect(this.ctx.destination);
+            gain.connect(filter);
             osc.start(now);
-            osc.stop(now + 0.08);
+            osc.stop(now + 0.095);
+
+            const core = this.ctx.createOscillator();
+            const coreGain = this.ctx.createGain();
+            core.type = 'sine';
+            core.frequency.setValueAtTime(480, now);
+            core.frequency.exponentialRampToValueAtTime(160, now + 0.085);
+            coreGain.gain.setValueAtTime(0.001, now);
+            coreGain.gain.linearRampToValueAtTime(0.022, now + 0.005);
+            coreGain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+            core.connect(coreGain);
+            coreGain.connect(filter);
+            core.start(now);
+            core.stop(now + 0.09);
         } catch (_) {}
     }
 
@@ -485,7 +676,7 @@ const SKILLS_CONFIG = {
     freeze: {
         key: 'Q',
         name: 'ĐÓNG BĂNG',
-        cost: 300,
+        cost: 500,
         cooldown: 8000,
         lastUsed: -99999,
         color: '#38bdf8',
@@ -493,17 +684,17 @@ const SKILLS_CONFIG = {
     },
     laser: {
         key: 'W',
-        name: 'NGẮM LAZE',
-        cost: 600,
+        name: 'KAMEHAMEHA',
+        cost: 1200,
         cooldown: 5000,
         lastUsed: -99999,
-        color: '#f472b6',
-        icon: '🎯'
+        color: '#0ea5e9',
+        icon: '💥'
     },
     electric: {
         key: 'E',
         name: 'ĐẠN ĐIỆN',
-        cost: 1200,
+        cost: 1800,
         cooldown: 20000,
         lastUsed: -99999,
         color: '#facc15',
@@ -988,21 +1179,20 @@ function updateLayout() {
     cannon.rechargeBtn.x = cannon.coinBox.x + cannon.coinBox.w - cannon.rechargeBtn.w - 7;
     cannon.rechargeBtn.y = cannon.coinBox.y + 8;
 
-    // 2. CHÍNH GIỮA CẠNH DƯỚI (x = 408..792, tâm = 600): Khay 3 Kỹ Năng nằm vừa khít giữa Ghế 1 (306) & Ghế 2 (894)
-    cannon.skillTray.w = 384;
+    // 2. CHÍNH GIỮA CẠNH DƯỚI: Thanh Dynamic Island viên thuốc ôm gọn 3 nút kỹ năng tròn (Ø 44px)
+    cannon.skillTray.w = 236;
     cannon.skillTray.h = 58;
-    cannon.skillTray.x = (WORLD_W - cannon.skillTray.w) / 2; // x = 408
+    cannon.skillTray.x = (WORLD_W - cannon.skillTray.w) / 2;
     cannon.skillTray.y = WORLD_H - cannon.skillTray.h - 6;  // y = 536..594
 
-    const skW = 118;
-    const skH = 48;
-    const skGap = 8;
-    const skStartX = cannon.skillTray.x + 7; // 415
-    const skY = cannon.skillTray.y + 5;      // 541
+    const skD = 42;
+    const skGap = 24;
+    const skStartX = cannon.skillTray.x + (cannon.skillTray.w - (skD * 3 + skGap * 2)) / 2;
+    const skY = cannon.skillTray.y + 4;
 
-    cannon.skillBtns.freeze = { x: skStartX, y: skY, w: skW, h: skH, hover: false };
-    cannon.skillBtns.laser = { x: skStartX + skW + skGap, y: skY, w: skW, h: skH, hover: false };
-    cannon.skillBtns.electric = { x: skStartX + (skW + skGap) * 2, y: skY, w: skW, h: skH, hover: false };
+    cannon.skillBtns.freeze = { x: skStartX, y: skY, w: skD, h: skD, r: skD / 2, hover: false };
+    cannon.skillBtns.laser = { x: skStartX + skD + skGap, y: skY, w: skD, h: skD, r: skD / 2, hover: false };
+    cannon.skillBtns.electric = { x: skStartX + (skD + skGap) * 2, y: skY, w: skD, h: skD, r: skD / 2, hover: false };
 
     // 3. GÓC DƯỚI PHẢI (x = 988..1190): Chỗ để Vật Phẩm (ngăn trên) + Tự Bắn / Khóa Boss (ngăn dưới)
     const rightX = WORLD_W - 202 - 10; // 988
@@ -1260,7 +1450,9 @@ function activateSupportSkill(skillId) {
     }
 }
 
-function collectLaserBeamTargets(originX, originY, angle, beamWidth = 76) {
+const KAMEHAMEHA_BEAM_WIDTH = 140;
+
+function collectLaserBeamTargets(originX, originY, angle, beamWidth = KAMEHAMEHA_BEAM_WIDTH) {
     const beamLen = WORLD_W * 1.4;
     const cosA = Math.cos(angle);
     const sinA = Math.sin(angle);
@@ -1294,11 +1486,11 @@ function fireAimedLaser() {
     if (!hasStock && score < cfg.cost) {
         laserAimMode = false;
         coinBoxPulse = 1.4;
-        addFloatingText(WORLD_W / 2, WORLD_H - 92, `⚠️ HẾT VẬT PHẨM & KHÔNG ĐỦ ${fmtArcadeCoin(cfg.cost)} XU BẮN LAZE!`, '#f43f5e', 1.0);
+        addFloatingText(WORLD_W / 2, WORLD_H - 92, `⚠️ HẾT VẬT PHẨM & KHÔNG ĐỦ ${fmtArcadeCoin(cfg.cost)} XU TỤ KAMEHAMEHA!`, '#f43f5e', 1.0);
         return;
     }
 
-    const hitFishes = collectLaserBeamTargets(cannon.x, cannon.y, cannon.angle, 76);
+    const hitFishes = collectLaserBeamTargets(cannon.x, cannon.y, cannon.angle, KAMEHAMEHA_BEAM_WIDTH);
     const serverTargets = hitFishes.map((f) => buildServerTargetEntry(f)).filter(Boolean);
     const perTargetChip = serverTargets.length > 0 ? (cfg.cost / serverTargets.length) : 0;
     for (let i = 0; i < hitFishes.length; i++) {
@@ -1342,9 +1534,9 @@ function fireAimedLaser() {
         x: cannon.x,
         y: cannon.y,
         angle: cannon.angle,
-        lifeMs: 1080,
-        maxLifeMs: 1080,
-        width: 76,
+        lifeMs: 1180,
+        maxLifeMs: 1180,
+        width: KAMEHAMEHA_BEAM_WIDTH,
         tickAccumMs: 0,
         ownerId: getMyUserId(),
         ownerNick: getMyNickname(),
@@ -1556,16 +1748,16 @@ function spawnTurretBullet({ seatIdx, angle, level, isElectricMode, lockedFish, 
 
     const sparkCount = isRemoteVisual ? 2 : (level === 5 ? 3 : 2);
     for (let i = 0; i < sparkCount; i++) {
-        const spread = angle + (Math.random() - 0.5) * 0.8;
-        const spd = 3 + Math.random() * 4;
+        const spread = angle + (Math.random() - 0.5) * (isElectricMode ? 1.05 : 0.8);
+        const spd = (isElectricMode ? 4.2 : 3) + Math.random() * 4;
         addParticle(
             spawnX,
             spawnY,
             Math.cos(spread) * spd,
             Math.sin(spread) * spd,
-            2.2,
-            isElectricMode ? '#fef08a' : spec.color,
-            0.12
+            isElectricMode ? 2.4 : 2.2,
+            isElectricMode ? (i % 2 === 0 ? '#ffffff' : '#38bdf8') : spec.color,
+            isElectricMode ? 0.14 : 0.12
         );
     }
 }
@@ -2434,18 +2626,89 @@ function drawOceanBackground(roomNowMs, step60) {
 
 function drawBullet(b) {
     if (b.isElectric) {
+        const angle = Math.atan2(b.vy, b.vx);
+
+        // Tia sét zích-zắc 5 đoạn kéo từ đuôi đạn tới đầu đạn (không dùng shadowBlur để mượt FPS mobile)
+        const tailLen = 34;
+        const tipLen = 10;
+        const segs = 5;
+        const pts = [];
+        for (let i = 0; i <= segs; i++) {
+            const t = i / segs;
+            const lx = -tailLen + (tailLen + tipLen) * t;
+            const ly = (i === 0 || i === segs) ? 0 : (Math.random() - 0.5) * 14;
+            pts.push([lx, ly]);
+        }
+
+        const strokeZigZag = (color, width, alpha) => {
+            ctx.strokeStyle = color;
+            ctx.lineWidth = width;
+            ctx.globalAlpha = alpha;
+            ctx.beginPath();
+            ctx.moveTo(pts[0][0], pts[0][1]);
+            for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+            ctx.stroke();
+        };
+
         ctx.save();
         ctx.translate(b.x, b.y);
-        ctx.fillStyle = '#00f2fe';
-        ctx.beginPath();
-        ctx.arc(0, 0, b.radius * 1.15, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.rotate(angle);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
 
-        ctx.fillStyle = '#fef08a';
+        strokeZigZag('#0ea5e9', 7.2, 0.32);
+        strokeZigZag('#38bdf8', 3.4, 0.9);
+        strokeZigZag('#ffffff', 1.7, 1.0);
+
+        // Chớp sáng gọn ở mũi đạn
+        ctx.globalAlpha = 0.45;
+        ctx.fillStyle = '#38bdf8';
         ctx.beginPath();
-        ctx.arc(0, 0, b.radius * 0.65, 0, Math.PI * 2);
+        ctx.arc(tipLen, 0, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(tipLen, 0, 3.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
+
+        // Khi khóa mục tiêu và áp sát cá (< 150px): kéo thêm 1 tia sét mảnh bám về phía con cá
+        const target = b.lockedFish;
+        if (target && !target.isDead && fishes.includes(target)) {
+            const dx = target.x - b.x;
+            const dy = target.y - b.y;
+            const distSq = dx * dx + dy * dy;
+            if (distSq > 36 && distSq < 150 * 150) {
+                const startX = b.x + Math.cos(angle) * tipLen;
+                const startY = b.y + Math.sin(angle) * tipLen;
+                const tx = target.x;
+                const ty = target.y;
+                const m1x = startX + (tx - startX) * 0.33 + (Math.random() - 0.5) * 14;
+                const m1y = startY + (ty - startY) * 0.33 + (Math.random() - 0.5) * 14;
+                const m2x = startX + (tx - startX) * 0.66 + (Math.random() - 0.5) * 14;
+                const m2y = startY + (ty - startY) * 0.66 + (Math.random() - 0.5) * 14;
+
+                ctx.save();
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.strokeStyle = '#38bdf8';
+                ctx.lineWidth = 3.0;
+                ctx.globalAlpha = 0.6;
+                ctx.beginPath();
+                ctx.moveTo(startX, startY);
+                ctx.lineTo(m1x, m1y);
+                ctx.lineTo(m2x, m2y);
+                ctx.lineTo(tx, ty);
+                ctx.stroke();
+
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1.3;
+                ctx.globalAlpha = 0.95;
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
         return;
     }
 
@@ -2488,49 +2751,80 @@ function drawBullet(b) {
 function drawLaserAimPreview(roomNowMs) {
     if (!laserAimMode) return;
     const beamLen = WORLD_W * 1.35;
-    const previewW = 60;
+    const previewW = KAMEHAMEHA_BEAM_WIDTH;
 
     ctx.save();
     ctx.translate(cannon.x, cannon.y);
     ctx.rotate(cannon.angle);
 
-    ctx.fillStyle = 'rgba(236, 72, 153, 0.16)';
-    ctx.fillRect(62, -previewW / 2, beamLen, previewW);
+    // Đường ngắm năng lượng xanh dương–cyan khớp đúng độ rộng Kamehameha
+    ctx.fillStyle = 'rgba(14, 165, 233, 0.14)';
+    ctx.fillRect(68, -previewW / 2, beamLen, previewW);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.fillRect(68, -previewW * 0.18, beamLen, previewW * 0.36);
 
-    ctx.strokeStyle = '#f472b6';
-    ctx.lineWidth = 2.2;
-    ctx.setLineDash([12, 8]);
-    ctx.lineDashOffset = -roomNowMs * 0.06;
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([14, 9]);
+    ctx.lineDashOffset = -roomNowMs * 0.075;
     ctx.beginPath();
-    ctx.moveTo(62, -previewW / 2);
+    ctx.moveTo(68, -previewW / 2);
     ctx.lineTo(beamLen, -previewW / 2);
-    ctx.moveTo(62, previewW / 2);
+    ctx.moveTo(68, previewW / 2);
     ctx.lineTo(beamLen, previewW / 2);
     ctx.stroke();
 
-    ctx.strokeStyle = '#fef08a';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([6, 6]);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([8, 8]);
     ctx.beginPath();
-    ctx.moveTo(62, 0);
+    ctx.moveTo(68, 0);
     ctx.lineTo(beamLen, 0);
     ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Quả cầu năng lượng Kamehameha đang tụ & xoáy ở đầu nòng pháo
+    const pulse = 1 + Math.sin(roomNowMs * 0.018) * 0.14;
+    const orbX = 64;
+    ctx.fillStyle = 'rgba(14, 165, 233, 0.32)';
+    ctx.beginPath();
+    ctx.arc(orbX, 0, 32 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.72)';
+    ctx.beginPath();
+    ctx.arc(orbX, 0, 21 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(orbX, 0, 11 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 4 tia khí hội tụ xoay quanh quả cầu năng lượng
+    ctx.strokeStyle = '#e0f2fe';
+    ctx.lineWidth = 2;
+    const spin = roomNowMs * 0.008;
+    for (let k = 0; k < 4; k++) {
+        const a = spin + k * (Math.PI * 0.5);
+        ctx.beginPath();
+        ctx.arc(orbX, 0, 27 * pulse, a, a + 0.75);
+        ctx.stroke();
+    }
     ctx.restore();
 
     const hintY = cannon.y < 200 ? cannon.y + 84 : cannon.y - 98;
     ctx.save();
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-    roundRectPath(ctx, WORLD_W / 2 - 190, hintY, 380, 30, 8);
+    ctx.fillStyle = 'rgba(5, 10, 24, 0.92)';
+    roundRectPath(ctx, WORLD_W / 2 - 205, hintY, 410, 30, 15);
     ctx.fill();
-    ctx.strokeStyle = '#f472b6';
+    ctx.strokeStyle = '#38bdf8';
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
-    ctx.fillStyle = '#fef08a';
+    ctx.fillStyle = '#e0f2fe';
     ctx.font = '800 11.5px Chakra Petch, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('🎯 VUỐT ĐỂ CHỈNH ĐƯỜNG LAZE • NHẢ TAY / ẤN ĐỂ BẮN!', WORLD_W / 2, hintY + 15);
+    ctx.fillText('💥 VUỐT CHỈNH HƯỚNG KAMEHAMEHA • NHẢ TAY / ẤN ĐỂ PHÓNG!', WORLD_W / 2, hintY + 15);
     ctx.restore();
 }
 
@@ -2541,21 +2835,56 @@ function drawAndUpdateLasers(dtMs) {
         lz.tickAccumMs += dtMs;
 
         const ratio = Math.max(0, lz.lifeMs / lz.maxLifeMs);
+        const age = 1 - ratio;
         const beamLen = WORLD_W * 1.4;
-        const curW = lz.width * (0.72 + Math.sin(lz.lifeMs * 0.035) * 0.18) * ratio;
+        const wobble = 1 + Math.sin(lz.lifeMs * 0.042) * 0.1;
+        const curW = lz.width * wobble * (ratio > 0.25 ? 1 : ratio / 0.25);
 
         ctx.save();
         ctx.translate(lz.x, lz.y);
         ctx.rotate(lz.angle);
 
-        ctx.fillStyle = 'rgba(236, 72, 153, 0.42)';
-        ctx.fillRect(58, -curW * 0.85, beamLen, curW * 1.7);
+        // 1) Hào quang xanh dương cực đại (không dùng shadowBlur để mượt trên mobile)
+        ctx.fillStyle = 'rgba(14, 165, 233, 0.28)';
+        ctx.fillRect(54, -curW * 0.72, beamLen, curW * 1.44);
 
-        ctx.fillStyle = 'rgba(0, 242, 254, 0.78)';
-        ctx.fillRect(58, -curW * 0.45, beamLen, curW * 0.9);
+        // 2) Lớp chưởng xanh cyan phát sáng
+        ctx.fillStyle = 'rgba(0, 242, 254, 0.72)';
+        ctx.fillRect(54, -curW * 0.50, beamLen, curW * 1.0);
 
+        // 3) Lõi trắng rực ở tâm
         ctx.fillStyle = '#ffffff';
-        ctx.fillRect(58, -curW * 0.2, beamLen, curW * 0.4);
+        ctx.fillRect(54, -curW * 0.28, beamLen, curW * 0.56);
+
+        // 4) Quả cầu năng lượng bùng nổ quanh nòng pháo
+        const muzzleR = curW * 0.62;
+        ctx.fillStyle = 'rgba(14, 165, 233, 0.36)';
+        ctx.beginPath();
+        ctx.arc(60, 0, muzzleR * 1.32, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.85)';
+        ctx.beginPath();
+        ctx.arc(60, 0, muzzleR * 0.92, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(60, 0, muzzleR * 0.54, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 5) 4 vòng sóng xung kích lan dọc theo luồng Kamehameha
+        ctx.strokeStyle = 'rgba(224, 242, 254, 0.85)';
+        ctx.lineWidth = 3.2;
+        for (let r = 0; r < 4; r++) {
+            const p = (age * 2.4 + r * 0.25) % 1;
+            const ringX = 72 + p * (WORLD_W * 1.12);
+            const ringRx = 14 + p * 22;
+            const ringRy = curW * (0.62 + p * 0.16);
+            ctx.globalAlpha = Math.max(0, (1 - p) * 0.75 * ratio);
+            ctx.beginPath();
+            ctx.ellipse(ringX, 0, ringRx, ringRy, 0, 0, Math.PI * 2);
+            ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
         ctx.restore();
 
         if (lz.tickAccumMs >= 84) {
@@ -2885,15 +3214,31 @@ function drawBottomLeftWalletDock(roomNowMs) {
     ctx.restore();
 }
 
-// 2. Chính giữa cạnh dưới (vừa khít giữa 2 trụ súng): Khay 3 Kỹ Năng
+// 2. Chính giữa cạnh dưới: Thanh Dynamic Island viên thuốc ôm gọn 3 nút chiêu hình tròn
 function drawBottomCenterSkillDock(perfNow, roomNowMs) {
     const tray = cannon.skillTray;
+    const pillR = tray.h / 2;
+
     ctx.save();
-    ctx.fillStyle = 'rgba(7, 14, 32, 0.93)';
-    roundRectPath(ctx, tray.x, tray.y, tray.w, tray.h, 15);
+    // Bóng đổ nhẹ phía dưới viên thuốc (không dùng shadowBlur để nhẹ GPU mobile)
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.55)';
+    roundRectPath(ctx, tray.x - 2, tray.y + 4, tray.w + 4, tray.h, pillR);
     ctx.fill();
-    ctx.lineWidth = 1.7;
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.5)';
+
+    // Nền kính tối Dynamic Island + viền neon mảnh
+    ctx.fillStyle = 'rgba(5, 10, 24, 0.88)';
+    roundRectPath(ctx, tray.x, tray.y, tray.w, tray.h, pillR);
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+    ctx.stroke();
+
+    // Đường sáng mảnh phía trên tạo cảm giác mặt kính nổi
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.18)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(tray.x + pillR, tray.y + 2);
+    ctx.lineTo(tray.x + tray.w - pillR, tray.y + 2);
     ctx.stroke();
     ctx.restore();
 
@@ -2909,77 +3254,129 @@ function drawCenterSkillCard(btn, skillId, perfNow, roomNowMs) {
     const cdRatio = onCooldown ? Math.max(0, 1 - elapsed / cfg.cooldown) : 0;
     const isLaserWaiting = (skillId === 'laser' && laserAimMode);
     const isElecOn = (skillId === 'electric' && electricActiveUntilMs > roomNowMs);
+    const isActive = isLaserWaiting || isElecOn;
     const stockQty = skillInventory[skillId] || 0;
 
-    ctx.save();
-    ctx.fillStyle = isLaserWaiting
-        ? '#831843'
-        : (isElecOn ? '#713f12' : (btn.hover ? '#172554' : '#0c162d'));
-    roundRectPath(ctx, btn.x, btn.y, btn.w, btn.h, 11);
-    ctx.fill();
+    const r = (btn.r || btn.w / 2);
+    const cx = btn.x + btn.w / 2;
+    const cy = btn.y + btn.h / 2;
 
-    if (onCooldown && !isElecOn) {
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.80)';
-        roundRectPath(ctx, btn.x, btn.y + btn.h * (1 - cdRatio), btn.w, btn.h * cdRatio, 9);
+    ctx.save();
+    // Vòng hào quang ngoài khi chiêu đang kích hoạt
+    if (isActive) {
+        const glowR = r + 4 + Math.sin(roomNowMs * 0.012) * 1.5;
+        ctx.fillStyle = isLaserWaiting ? 'rgba(56, 189, 248, 0.28)' : 'rgba(250, 204, 21, 0.28)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, glowR, 0, Math.PI * 2);
         ctx.fill();
     }
 
-    ctx.lineWidth = (isLaserWaiting || isElecOn) ? 2.3 : 1.5;
-    ctx.strokeStyle = (onCooldown && !isElecOn) ? '#475569' : cfg.color;
-    roundRectPath(ctx, btn.x, btn.y, btn.w, btn.h, 11);
-    ctx.stroke();
-
-    // Biểu tượng bên trái thẻ kỹ năng
-    ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
-    roundRectPath(ctx, btn.x + 5, btn.y + 6, 32, btn.h - 12, 8);
+    // Nền tròn nút
+    ctx.fillStyle = isLaserWaiting
+        ? '#0369a1'
+        : (isElecOn ? '#854d0e' : (btn.hover ? '#1e3a8a' : '#0f172a'));
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.fill();
-    ctx.font = '18px sans-serif';
+
+    // Icon rõ nét cho từng chiêu
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(cfg.icon, btn.x + 21, btn.y + btn.h / 2 + 1);
-
-    // Tên kỹ năng + Phím tắt bên phải
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '800 10px Chakra Petch, sans-serif';
-    ctx.fillText(isLaserWaiting ? 'ĐANG NGẮM' : cfg.name, btn.x + 42, btn.y + 16, 72);
-
-    // Dòng trạng thái dưới: Kho vật phẩm xN / Giá xu / Đếm ngược
-    ctx.font = '900 10px Orbitron, sans-serif';
-    if (isElecOn) {
-        const sec = Math.max(1, Math.ceil((electricActiveUntilMs - roomNowMs) / 1000));
-        ctx.fillStyle = '#4ade80';
-        ctx.fillText(`⚡ ${sec}s`, btn.x + 42, btn.y + 34);
-    } else if (onCooldown) {
-        const cdSec = Math.max(1, Math.ceil((cfg.cooldown - elapsed) / 1000));
-        ctx.fillStyle = '#94a3b8';
-        ctx.fillText(`⏳ ${cdSec}s`, btn.x + 42, btn.y + 34);
-    } else if (stockQty > 0) {
-        ctx.fillStyle = '#4ade80';
-        ctx.fillText(`DÙNG x${stockQty}`, btn.x + 42, btn.y + 34, 72);
-    } else {
-        ctx.fillStyle = '#fde047';
-        ctx.fillText(`${cfg.cost} XU`, btn.x + 42, btn.y + 34, 72);
-    }
-
-    // Huy hiệu số lượng vật phẩm nổi góc trên phải khi có trong kho
-    if (stockQty > 0) {
-        const badgeText = `x${stockQty}`;
-        const bw = Math.max(22, badgeText.length * 6.5 + 8);
-        const bx = btn.x + btn.w - bw - 2;
-        const by = btn.y - 5;
-        ctx.fillStyle = '#059669';
-        roundRectPath(ctx, bx, by, bw, 14, 7);
+    if (skillId === 'laser') {
+        // Biểu tượng cầu năng lượng + tia Kamehameha
+        ctx.fillStyle = 'rgba(14, 165, 233, 0.55)';
+        ctx.beginPath();
+        ctx.arc(cx - 4, cy - 1, 11, 0, Math.PI * 2);
         ctx.fill();
-        ctx.lineWidth = 1.1;
-        ctx.strokeStyle = '#a7f3d0';
-        ctx.stroke();
+        ctx.fillStyle = '#00f2fe';
+        ctx.beginPath();
+        ctx.moveTo(cx - 2, cy - 5);
+        ctx.lineTo(cx + 13, cy - 8);
+        ctx.lineTo(cx + 13, cy + 6);
+        ctx.lineTo(cx - 2, cy + 3);
+        ctx.closePath();
+        ctx.fill();
         ctx.fillStyle = '#ffffff';
-        ctx.font = '900 8.5px Orbitron, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(badgeText, bx + bw / 2, by + 7.5);
+        ctx.beginPath();
+        ctx.arc(cx - 4, cy - 1, 6, 0, Math.PI * 2);
+        ctx.fill();
+    } else if (skillId === 'electric') {
+        // Biểu tượng tia sét zích-zắc rõ nét
+        ctx.fillStyle = isElecOn ? '#ffffff' : '#facc15';
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(cx + 2, cy - 12);
+        ctx.lineTo(cx - 7, cy + 1);
+        ctx.lineTo(cx - 1, cy + 1);
+        ctx.lineTo(cx - 3, cy + 11);
+        ctx.lineTo(cx + 7, cy - 2);
+        ctx.lineTo(cx + 1, cy - 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+    } else {
+        // Biểu tượng Đóng Băng
+        ctx.font = '19px sans-serif';
+        ctx.fillText('❄️', cx, cy);
     }
+
+    // Lớp cooldown phủ theo hình quạt tròn
+    if (onCooldown && !isElecOn) {
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + cdRatio * Math.PI * 2);
+        ctx.closePath();
+        ctx.fill();
+
+        const cdSec = Math.max(1, Math.ceil((cfg.cooldown - elapsed) / 1000));
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = '900 10px Orbitron, sans-serif';
+        ctx.fillText(`${cdSec}s`, cx, cy + 1);
+    }
+
+    // Viền tròn
+    ctx.lineWidth = isActive ? 2.6 : 1.8;
+    ctx.strokeStyle = (onCooldown && !isElecOn) ? '#475569' : (isLaserWaiting ? '#ffffff' : cfg.color);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Huy hiệu gọn dưới đáy vòng tròn: xN (xanh lá) / đang bật / giá xu rút gọn
+    let badgeText = '';
+    let badgeBg = '#0f172a';
+    let badgeColor = '#fde047';
+    let badgeBorder = cfg.color;
+
+    if (isElecOn) {
+        badgeText = `${Math.max(1, Math.ceil((electricActiveUntilMs - roomNowMs) / 1000))}s`;
+        badgeBg = '#14532d';
+        badgeColor = '#4ade80';
+        badgeBorder = '#4ade80';
+    } else if (stockQty > 0) {
+        badgeText = `x${stockQty}`;
+        badgeBg = '#059669';
+        badgeColor = '#ffffff';
+        badgeBorder = '#a7f3d0';
+    } else {
+        badgeText = cfg.cost >= 1000 ? `${(cfg.cost / 1000).toFixed(cfg.cost % 1000 === 0 ? 0 : 1)}K` : `${cfg.cost}`;
+    }
+
+    const bw = Math.max(30, badgeText.length * 6.4 + 10);
+    const bh = 14;
+    const bx = cx - bw / 2;
+    const by = cy + r - 9;
+    ctx.fillStyle = badgeBg;
+    roundRectPath(ctx, bx, by, bw, bh, 7);
+    ctx.fill();
+    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = badgeBorder;
+    ctx.stroke();
+
+    ctx.fillStyle = badgeColor;
+    ctx.font = '900 8.5px Orbitron, sans-serif';
+    ctx.fillText(badgeText, cx, by + bh / 2 + 0.5);
 
     ctx.restore();
 }
@@ -3815,9 +4212,9 @@ async function bindMultiplayerRoomUI(profile) {
                     x: seatPos.x,
                     y: seatPos.y,
                     angle: pkt.a,
-                    lifeMs: 1080,
-                    maxLifeMs: 1080,
-                    width: 72,
+                    lifeMs: 1180,
+                    maxLifeMs: 1180,
+                    width: KAMEHAMEHA_BEAM_WIDTH,
                     tickAccumMs: 0,
                     ownerId: pkt.cid || pkt.u,
                     ownerNick: actorName,
