@@ -778,8 +778,10 @@
 
       async function bootAuth() {
         let deletedRedirect = false;
+        let stayOnAuth = false;
         try {
           const params = new URLSearchParams(window.location.search);
+          stayOnAuth = params.get('stay') === '1';
           deletedRedirect = params.get('deleted') === '1' || sessionStorage.getItem('ARCADE_DELETED_ACCOUNT_NOTICE') === '1';
           if (deletedRedirect) {
             sessionStorage.removeItem('ARCADE_DELETED_ACCOUNT_NOTICE');
@@ -794,6 +796,11 @@
           if (session) {
             const profile = await window.ArcadeDB.loadProfile();
             if (profile) {
+              // Đã đăng nhập sẵn -> đưa thẳng vào Sảnh Chờ để tự chọn Bắn Cá hoặc Đỏ Đen
+              if (!stayOnAuth && !deletedRedirect) {
+                window.location.replace('sanhcho.html');
+                return;
+              }
               showSignedIn(profile);
               return;
             }

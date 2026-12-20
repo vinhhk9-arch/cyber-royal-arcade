@@ -633,12 +633,18 @@
                 }
             });
 
+            try { sessionStorage.removeItem('ARCADE_ENTERED_FROM_LOBBY'); } catch (_) {}
+
             ['enterBancaBtn', 'enterDodenBtn'].forEach((id) => {
                 const el = document.getElementById(id);
                 if (!el) return;
                 el.addEventListener('pointerdown', () => {
+                    try { sessionStorage.setItem('ARCADE_ENTERED_FROM_LOBBY', '1'); } catch (_) {}
                     sound.init();
                     sound.playClick();
+                });
+                el.addEventListener('click', () => {
+                    try { sessionStorage.setItem('ARCADE_ENTERED_FROM_LOBBY', '1'); } catch (_) {}
                 });
             });
 

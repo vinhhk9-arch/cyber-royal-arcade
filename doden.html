@@ -12,6 +12,19 @@
     <link rel="icon" type="image/png" href="icons/icon-192.png">
     <link rel="apple-touch-icon" href="icons/icon-192.png">
     <title>Đấu Trường Đỏ Đen - All-In High Stakes</title>
+    <script>
+        (function () {
+            try {
+                var fromLobby = sessionStorage.getItem('ARCADE_ENTERED_FROM_LOBBY') === '1';
+                var refLobby = document.referrer && document.referrer.indexOf('sanhcho.html') !== -1;
+                if (!fromLobby && !refLobby) {
+                    window.location.replace('sanhcho.html');
+                } else {
+                    sessionStorage.setItem('ARCADE_ENTERED_FROM_LOBBY', '1');
+                }
+            } catch (_) {}
+        })();
+    </script>
     <link rel="stylesheet" href="tailwind.css">
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800;900&family=Chakra+Petch:wght@500;600;700;800&display=swap');
@@ -58,10 +71,107 @@
         ::-webkit-scrollbar-track { background: #090414; }
         ::-webkit-scrollbar-thumb { background: #3b0764; border-radius: 4px; }
     </style>
+    <style>
+        .lobby-square-btn {
+            width: 48px;
+            height: 48px;
+            min-width: 48px;
+            min-height: 48px;
+            padding: 0;
+            border-radius: 14px;
+            background: linear-gradient(145deg, rgba(15, 23, 42, 0.96), rgba(3, 105, 161, 0.52));
+            border: 1.8px solid rgba(56, 189, 248, 0.8);
+            color: #e0f2fe;
+            font-size: 22px;
+            line-height: 1;
+            box-shadow: 0 5px 16px rgba(2, 132, 199, 0.42);
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            touch-action: manipulation;
+            flex-shrink: 0;
+            transition: transform 0.1s ease;
+        }
+        .lobby-square-btn:active { transform: scale(0.93); }
+        .lobby-confirm-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 80;
+            background: rgba(2, 6, 23, 0.78);
+            backdrop-filter: blur(6px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+        .lobby-confirm-backdrop.is-open { display: flex; }
+        .lobby-confirm-card {
+            position: relative;
+            width: min(360px, 92vw);
+            background: linear-gradient(160deg, #0f172a, #020617);
+            border: 1.6px solid rgba(56, 189, 248, 0.65);
+            border-radius: 18px;
+            padding: 22px 20px 18px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);
+            text-align: center;
+        }
+        .lobby-confirm-close {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            border: 1px solid rgba(148, 163, 184, 0.4);
+            background: rgba(30, 41, 59, 0.9);
+            color: #e2e8f0;
+            font-size: 16px;
+            font-weight: 900;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            touch-action: manipulation;
+        }
+        .lobby-confirm-close:active { transform: scale(0.94); }
+        .lobby-confirm-title {
+            margin: 8px 26px 18px;
+            font-size: 17px;
+            font-weight: 800;
+            color: #f8fafc;
+            line-height: 1.4;
+        }
+        .lobby-confirm-yes {
+            width: 100%;
+            min-height: 44px;
+            border-radius: 12px;
+            border: 1.5px solid #67e8f9;
+            background: linear-gradient(90deg, #0284c7, #0ea5e9);
+            color: #ffffff;
+            font-family: inherit;
+            font-size: 14px;
+            font-weight: 900;
+            letter-spacing: 0.04em;
+            cursor: pointer;
+            touch-action: manipulation;
+            box-shadow: 0 6px 18px rgba(14, 165, 233, 0.35);
+        }
+        .lobby-confirm-yes:active { transform: scale(0.97); }
+    </style>
     <link rel="stylesheet" href="mobile.css?v=13">
 </head>
 <body class="doden-page relative w-full min-h-screen bg-[#05020a]">
     <div id="gameStage" data-pc-width="1060" data-pc-height="530" class="arcade-ui-stage relative w-full min-h-screen flex flex-col justify-between bg-gradient-to-b from-[#0b0316] via-[#05020a] to-[#020105]">
+
+    <!-- Modal Xác Nhận Ra Sảnh Chờ -->
+    <div id="lobbyConfirmModal" class="lobby-confirm-backdrop" role="dialog" aria-modal="true" aria-label="Xác nhận ra sảnh chờ">
+        <div class="lobby-confirm-card">
+            <button id="closeLobbyConfirmBtn" type="button" class="lobby-confirm-close" aria-label="Đóng">✕</button>
+            <div class="lobby-confirm-title">Bạn có muốn ra sảnh chờ không?</div>
+            <button id="confirmLobbyYesBtn" type="button" class="lobby-confirm-yes">XÁC NHẬN</button>
+        </div>
+    </div>
 
     <!-- Fullscreen FX Canvas for Coin Rain, Fireworks & Win/Lose Modals -->
     <canvas id="fxCanvas" class="fixed inset-0 pointer-events-none z-40"></canvas>
@@ -69,11 +179,8 @@
     <!-- TOP BAR: Navigation & Streak History -->
     <header class="relative z-20 flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-slate-950/90 border-b border-amber-500/30 backdrop-blur-md">
         <div class="flex items-center gap-2">
-            <button id="backLobbyBtn" class="bg-slate-900 hover:bg-slate-800 border border-cyan-400/60 text-cyan-300 text-xs md:text-sm font-extrabold px-3 py-1.5 rounded-xl shadow-lg transition active:scale-95 flex items-center gap-1.5">
-                🏠 SẢNH CHỜ
-            </button>
-            <button id="goBanCaBtn" class="bg-gradient-to-r from-cyan-700 to-blue-900 hover:from-cyan-600 hover:to-blue-800 border border-cyan-300/60 text-white text-xs md:text-sm font-extrabold px-3 py-1.5 rounded-xl shadow-lg transition active:scale-95 flex items-center gap-1.5">
-                🐟 SẢNH BẮN CÁ
+            <button id="backLobbyBtn" type="button" class="lobby-square-btn" title="Về Sảnh Chờ" aria-label="Về Sảnh Chờ">
+                🏠
             </button>
         </div>
 
@@ -1072,15 +1179,35 @@
             }
         });
 
-        document.getElementById('backLobbyBtn').addEventListener('click', async () => {
-            if (window.ArcadeDB) await window.ArcadeDB.flushCoinDelta();
-            window.location.href = 'sanhcho.html';
+        const lobbyConfirmModalEl = document.getElementById('lobbyConfirmModal');
+        const closeLobbyConfirmBtnEl = document.getElementById('closeLobbyConfirmBtn');
+        const confirmLobbyYesBtnEl = document.getElementById('confirmLobbyYesBtn');
+
+        function closeLobbyConfirmModal() {
+            if (lobbyConfirmModalEl) lobbyConfirmModalEl.classList.remove('is-open');
+        }
+
+        document.getElementById('backLobbyBtn').addEventListener('click', () => {
+            if (lobbyConfirmModalEl) {
+                lobbyConfirmModalEl.classList.add('is-open');
+            }
         });
 
-        document.getElementById('goBanCaBtn').addEventListener('click', async () => {
-            if (window.ArcadeDB) await window.ArcadeDB.flushCoinDelta();
-            window.location.href = 'banca.html';
-        });
+        if (closeLobbyConfirmBtnEl) {
+            closeLobbyConfirmBtnEl.addEventListener('click', closeLobbyConfirmModal);
+        }
+        if (lobbyConfirmModalEl) {
+            lobbyConfirmModalEl.addEventListener('click', (e) => {
+                if (e.target === lobbyConfirmModalEl) closeLobbyConfirmModal();
+            });
+        }
+        if (confirmLobbyYesBtnEl) {
+            confirmLobbyYesBtnEl.addEventListener('click', async () => {
+                closeLobbyConfirmModal();
+                if (window.ArcadeDB) await window.ArcadeDB.flushCoinDelta();
+                window.location.href = 'sanhcho.html';
+            });
+        }
 
         document.getElementById('soundBtn').addEventListener('click', () => {
             sound.init();

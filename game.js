@@ -169,8 +169,38 @@ document.addEventListener('visibilitychange', () => {
 });
 
 const backLobbyBtnEl = document.getElementById('backLobbyBtn');
+const lobbyConfirmModalEl = document.getElementById('lobbyConfirmModal');
+const confirmLobbyYesBtnEl = document.getElementById('confirmLobbyYesBtn');
+const closeLobbyConfirmBtnEl = document.getElementById('closeLobbyConfirmBtn');
+
+function closeLobbyConfirmModal() {
+    if (lobbyConfirmModalEl) lobbyConfirmModalEl.classList.remove('is-open');
+}
+
 if (backLobbyBtnEl) {
-    backLobbyBtnEl.addEventListener('click', () => navigateWithWalletSync('sanhcho.html'));
+    backLobbyBtnEl.addEventListener('click', () => {
+        if (lobbyConfirmModalEl) {
+            isMouseDown = false;
+            activeGameTouchId = null;
+            lobbyConfirmModalEl.classList.add('is-open');
+        } else {
+            navigateWithWalletSync('sanhcho.html');
+        }
+    });
+}
+if (confirmLobbyYesBtnEl) {
+    confirmLobbyYesBtnEl.addEventListener('click', () => {
+        closeLobbyConfirmModal();
+        navigateWithWalletSync('sanhcho.html');
+    });
+}
+if (closeLobbyConfirmBtnEl) {
+    closeLobbyConfirmBtnEl.addEventListener('click', closeLobbyConfirmModal);
+}
+if (lobbyConfirmModalEl) {
+    lobbyConfirmModalEl.addEventListener('click', (e) => {
+        if (e.target === lobbyConfirmModalEl) closeLobbyConfirmModal();
+    });
 }
 
 // ==========================================
@@ -512,21 +542,24 @@ class SoundManager {
 
     playNetHit(level) {
         if (!this.enabled || !this.ctx) return;
+        // Đã xoá tiếng sawtooth chói tai của đạn cấp 5 khi chạm cá
+        if (level === 5) return;
         try {
             const now = this.ctx.currentTime;
+            const bus = this.shootBus || this.ctx.destination;
             const osc = this.ctx.createOscillator();
             const gain = this.ctx.createGain();
-            osc.type = level === 5 ? 'sawtooth' : 'triangle';
-            const startF = level === 5 ? 150 : 220;
-            const dur = level === 5 ? 0.16 : 0.09;
-            osc.frequency.setValueAtTime(startF, now);
-            osc.frequency.exponentialRampToValueAtTime(35, now + dur);
-            gain.gain.setValueAtTime(level === 5 ? 0.11 : 0.06, now);
+            osc.type = 'triangle';
+            const dur = 0.085;
+            osc.frequency.setValueAtTime(210, now);
+            osc.frequency.exponentialRampToValueAtTime(42, now + dur);
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.055, now + 0.004);
             gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
             osc.connect(gain);
-            gain.connect(this.ctx.destination);
+            gain.connect(bus);
             osc.start(now);
-            osc.stop(now + dur);
+            osc.stop(now + dur + 0.01);
         } catch (_) {}
     }
 
@@ -670,14 +703,13 @@ let isMouseDown = false;
 let lastShotTime = 0;
 let screenShake = 0;
 let bossWarningBanner = { alpha: 0, text: '', subtext: '', color: '#fbbf24' };
-let rapidFireArmorBuff = 0;
 
 const SKILLS_CONFIG = {
     freeze: {
         key: 'Q',
         name: 'ĐÓNG BĂNG',
         cost: 500,
-        cooldown: 8000,
+        cooldown: 0,
         lastUsed: -99999,
         color: '#38bdf8',
         icon: '❄️'
@@ -734,7 +766,7 @@ function syncSkillInventoryFromProfile(profile, showGiftToast = false) {
 }
 
 const FREEZE_DURATION_MS = 6000;
-const FREEZE_CHANCE = { small: 0.75, medium: 0.65, large: 0.5, special: 0.4, boss: 0.25 };
+const FREEZE_CHANCE = { small: 0.98, medium: 0.95, large: 0.90, special: 0.85, boss: 0.78 };
 const LASER_TICK_DAMAGE = 150;
 
 let oceanFreezeVisualUntilMs = 0;
@@ -1319,7 +1351,7 @@ function activateSupportSkill(skillId) {
         return;
     }
 
-    if (now - cfg.lastUsed < cfg.cooldown) {
+    if (cfg.cooldown > 0 && now - cfg.lastUsed < cfg.cooldown) {
         const remainSec = ((cfg.cooldown - (now - cfg.lastUsed)) / 1000).toFixed(1);
         addFloatingText(WORLD_W / 2, WORLD_H - 92, `⏳ HỒI CHIÊU ${cfg.name}: ${remainSec}s`, '#94a3b8', 0.9);
         return;
@@ -1782,7 +1814,6 @@ function tryShoot(perfNow) {
     recomputeDisplayedWalletScore(true);
     lastShotTime = perfNow;
 
-    rapidFireArmorBuff = Math.min(0.45, rapidFireArmorBuff + 0.032);
     cannon.recoil = spec.recoilForce;
     cannon.muzzleFlash = 1.0;
     sound.playShoot(cannon.level, isElectricMode);
@@ -3254,7 +3285,7 @@ function drawBottomCenterSkillDock(perfNow, roomNowMs) {
 function drawCenterSkillCard(btn, skillId, perfNow, roomNowMs) {
     const cfg = SKILLS_CONFIG[skillId];
     const elapsed = perfNow - cfg.lastUsed;
-    const onCooldown = elapsed < cfg.cooldown;
+    const onCooldown = cfg.cooldown > 0 && elapsed < cfg.cooldown;
     const cdRatio = onCooldown ? Math.max(0, 1 - elapsed / cfg.cooldown) : 0;
     const isLaserWaiting = (skillId === 'laser' && laserAimMode);
     const isElecOn = (skillId === 'electric' && electricActiveUntilMs > roomNowMs);
@@ -3545,25 +3576,6 @@ function drawTurretsAndBottomHUD(perfNow, roomNowMs, activeLockTarget) {
         ctx.restore();
     }
 
-    // Nhãn cảnh báo buff giáp cá khi xả đạn liên thanh (đặt phía trên khay 3 kỹ năng, không đè nút)
-    if (rapidFireArmorBuff > 0.04) {
-        const buffPct = Math.round(rapidFireArmorBuff * 100);
-        ctx.save();
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-        roundRectPath(ctx, WORLD_W / 2 - 96, cannon.skillTray.y - 22, 192, 18, 6);
-        ctx.fill();
-        ctx.strokeStyle = buffPct > 28 ? '#ef4444' : '#f59e0b';
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
-
-        ctx.fillStyle = buffPct > 28 ? '#fca5a5' : '#fde047';
-        ctx.font = '800 9.5px Chakra Petch, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(`🛡️ XẢ ĐẠN NHANH: GIÁP CÁ +${buffPct}%`, WORLD_W / 2, cannon.skillTray.y - 12.5);
-        ctx.restore();
-    }
-
     // 3. Vẽ trụ súng của chính người chơi & nút −/+
     drawSingleTurretUnit({
         seatIdx: mySeatIdx,
@@ -3606,10 +3618,6 @@ function gameLoop(perfNow) {
     const step60 = dtSec * 60;
     const roomNowMs = getRoomServerMs();
     const roomStageState = syncRoomStageClock(roomNowMs);
-
-    if (rapidFireArmorBuff > 0) {
-        rapidFireArmorBuff = Math.max(0, rapidFireArmorBuff - 0.0018 * step60);
-    }
 
     ctx.save();
     if (screenShake > 0.5) {

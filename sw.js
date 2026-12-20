@@ -1,4 +1,4 @@
-﻿const CACHE = 'cyber-royal-arcade-v23';
+﻿const CACHE = 'cyber-royal-arcade-v24';
 const ASSETS = [
     './',
     './index.html',
