@@ -755,7 +755,7 @@ const STAGES = [
     {
         id: 'vinh-san-ho',
         name: 'VỊNH SAN HÔ',
-        bgImage: 'images/bg-banca.jpg',
+        bgImage: 'images/bg-banca.webp',
         topColor: '#072a4f',
         midColor: '#03152c',
         botColor: '#010712',
@@ -769,7 +769,7 @@ const STAGES = [
     {
         id: 'hai-vuc-dung-nham',
         name: 'HẢI VỰC DUNG NHAM',
-        bgImage: 'images/bg-stage-lava.jpg',
+        bgImage: 'images/bg-stage-lava.webp',
         topColor: '#450a0a',
         midColor: '#240606',
         botColor: '#100202',
@@ -1007,7 +1007,7 @@ const stageBgImages = STAGES.map((st) => {
     img.onload = () => {
         if (typeof rebuildBackgroundCache === 'function') rebuildBackgroundCache();
     };
-    img.src = `${st.bgImage}?v=19`;
+    img.src = `${st.bgImage}?v=23`;
     return img;
 });
 
@@ -1666,7 +1666,8 @@ async function triggerFreeRecharge() {
 }
 
 function addParticle(x, y, vx, vy, radius, color, decay) {
-    if (particles.length >= 44) particles.shift();
+    const maxParticles = window.arcadeIsMobileGame ? 26 : 44;
+    if (particles.length >= maxParticles) particles.shift();
     particles.push({ x, y, vx, vy, radius, color, alpha: 1, decay });
 }
 
@@ -2208,10 +2209,13 @@ function drawJackpotShow(roomNowMs, dtMs, step60) {
 
     ctx.save();
     ctx.globalAlpha = fade * 0.38;
-    const glow = ctx.createRadialGradient(cx, cy, 10, cx, cy, WORLD_W * 0.55);
-    glow.addColorStop(0, 'rgba(255, 215, 0, 0.85)');
-    glow.addColorStop(1, 'rgba(255, 140, 0, 0)');
-    ctx.fillStyle = glow;
+    if (!drawJackpotShow._glowGrad) {
+        const g = ctx.createRadialGradient(cx, cy, 10, cx, cy, WORLD_W * 0.55);
+        g.addColorStop(0, 'rgba(255, 215, 0, 0.85)');
+        g.addColorStop(1, 'rgba(255, 140, 0, 0)');
+        drawJackpotShow._glowGrad = g;
+    }
+    ctx.fillStyle = drawJackpotShow._glowGrad;
     ctx.fillRect(0, 0, WORLD_W, WORLD_H);
 
     ctx.translate(cx, cy);

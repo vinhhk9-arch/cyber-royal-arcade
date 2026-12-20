@@ -1461,7 +1461,7 @@ function updateAndDrawActiveDrills(dtMs = 16.67, step60 = 1) {
 // - fit: chiều dài hiển thị = f.size * fit (hitbox vẫn là f.size * 0.88 như cũ).
 // =========================================================
 const FISH_SPRITE_BASE = 'images/fish_sprites/';
-const FISH_SPRITE_VERSION = '17';
+const FISH_SPRITE_VERSION = '23';
 const FISH_SPRITE_DEFS = {
     fish1:  { w: 55,  h: 37,  swim: [0, 3], capture: [4, 7],  regX: 35,  regY: 12,  cx: 30,    cy: 13,    len: 48,  fit: 2.2 },
     fish2:  { w: 78,  h: 64,  swim: [0, 3], capture: [4, 7],  regX: 58,  regY: 20,  cx: 42.5,  cy: 23,    len: 69,  fit: 2.2 },
@@ -1474,7 +1474,6 @@ const FISH_SPRITE_DEFS = {
     fish9:  { w: 166, h: 183, swim: [0, 7], capture: [8, 11], regX: 120, regY: 70,  cx: 93,    cy: 76,    len: 140, fit: 2.0 },
     fish10: { w: 178, h: 187, swim: [0, 5], capture: [6, 9],  regX: 100, regY: 80,  cx: 95.5,  cy: 75,    len: 159, fit: 2.0 },
     shark1: { w: 509, h: 270, swim: [0, 7], capture: [8, 11], regX: 350, regY: 130, cx: 259.5, cy: 125,   len: 495, fit: 2.6 },
-    shark2: { w: 516, h: 273, swim: [0, 7], capture: [8, 11], regX: 350, regY: 130, cx: 255.5, cy: 132.5, len: 497, fit: 2.6 },
     boss_megalodon:  { w: 600, h: 351, swim: [0, 0], capture: [0, 0], cx: 300, cy: 175.5, len: 600, fit: 2.75, undulate: true, waveAmp: 22, waveFreq: 3.1, waveSpeed: 0.0058 },
     boss_sea_dragon: { w: 640, h: 399, swim: [0, 0], capture: [0, 0], cx: 320, cy: 199.5, len: 640, fit: 2.95, undulate: true, waveAmp: 26, waveFreq: 3.5, waveSpeed: 0.0054 }
 };
@@ -1502,14 +1501,14 @@ function loadFishSpriteImage(file) {
 }
 
 Object.keys(FISH_SPRITE_DEFS).forEach((key) => {
-    FISH_SPRITE_DEFS[key].img = loadFishSpriteImage(`${key}.png`);
+    FISH_SPRITE_DEFS[key].img = loadFishSpriteImage(`${key}.webp`);
 });
 
 // Hiệu ứng dùng chung cho game.js (xu xoay & lưới)
 window.FISH_FX_SPRITES = {
-    coinSilver: loadFishSpriteImage('coinAni1.png'),
-    coinGold: loadFishSpriteImage('coinAni2.png'),
-    web: loadFishSpriteImage('web.png'),
+    coinSilver: loadFishSpriteImage('coinAni1.webp'),
+    coinGold: loadFishSpriteImage('coinAni2.webp'),
+    web: loadFishSpriteImage('web.webp'),
     coinFrames: 10,
     coinSize: 60,
     webRects: [

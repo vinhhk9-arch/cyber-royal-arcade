@@ -1,0 +1,35 @@
+services:
+  - type: web
+    name: cyber-royal-arcade
+    runtime: static
+    buildCommand: ""
+    staticPublishPath: .
+    pullRequestPreviewsEnabled: false
+    headers:
+      - path: /sw.js
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /manifest.webmanifest
+        name: Cache-Control
+        value: public, max-age=3600
+      - path: /*.html
+        name: Cache-Control
+        value: no-cache, must-revalidate
+      - path: /*.js
+        name: Cache-Control
+        value: public, max-age=300, must-revalidate
+      - path: /*.css
+        name: Cache-Control
+        value: public, max-age=300, must-revalidate
+      - path: /images/*
+        name: Cache-Control
+        value: public, max-age=2592000, immutable
+      - path: /icons/*
+        name: Cache-Control
+        value: public, max-age=2592000, immutable
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin

@@ -1,4 +1,4 @@
-﻿const CACHE = 'cyber-royal-arcade-v22';
+﻿const CACHE = 'cyber-royal-arcade-v23';
 const ASSETS = [
     './',
     './index.html',
@@ -14,31 +14,36 @@ const ASSETS = [
     './multiplayer-banca.js',
     './fishes.js',
     './game.js',
-    './images/sanh-banca.png',
-    './images/sanh-doden.png',
-    './images/bg-banca.jpg',
-    './images/bg-stage-lava.jpg',
-    './images/fish_sprites/fish1.png',
-    './images/fish_sprites/fish2.png',
-    './images/fish_sprites/fish3.png',
-    './images/fish_sprites/fish4.png',
-    './images/fish_sprites/fish5.png',
-    './images/fish_sprites/fish6.png',
-    './images/fish_sprites/fish7.png',
-    './images/fish_sprites/fish8.png',
-    './images/fish_sprites/fish9.png',
-    './images/fish_sprites/fish10.png',
-    './images/fish_sprites/shark1.png',
-    './images/fish_sprites/shark2.png',
-    './images/fish_sprites/boss_megalodon.png',
-    './images/fish_sprites/boss_sea_dragon.png',
-    './images/fish_sprites/coinAni1.png',
-    './images/fish_sprites/coinAni2.png',
-    './images/fish_sprites/web.png',
+    './images/sanh-banca.webp',
+    './images/sanh-doden.webp',
+    './images/bg-banca.webp',
+    './images/bg-stage-lava.webp',
+    './images/fish_sprites/fish1.webp',
+    './images/fish_sprites/fish2.webp',
+    './images/fish_sprites/fish3.webp',
+    './images/fish_sprites/fish4.webp',
+    './images/fish_sprites/fish5.webp',
+    './images/fish_sprites/fish6.webp',
+    './images/fish_sprites/fish7.webp',
+    './images/fish_sprites/fish8.webp',
+    './images/fish_sprites/fish9.webp',
+    './images/fish_sprites/fish10.webp',
+    './images/fish_sprites/shark1.webp',
+    './images/fish_sprites/boss_megalodon.webp',
+    './images/fish_sprites/boss_sea_dragon.webp',
+    './images/fish_sprites/coinAni1.webp',
+    './images/fish_sprites/coinAni2.webp',
+    './images/fish_sprites/web.webp',
     './manifest.webmanifest',
     './icons/icon-192.png',
     './icons/icon-512.png'
 ];
+
+function isStaticImageRequest(url) {
+    return url.pathname.includes('/images/') ||
+        url.pathname.includes('/icons/') ||
+        /\.(webp|png|jpe?g|svg|gif)$/i.test(url.pathname);
+}
 
 self.addEventListener('install', (e) => {
     e.waitUntil(
@@ -64,7 +69,28 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
-    if (e.request.method !== 'GET' || new URL(e.request.url).origin !== self.location.origin) return;
+    if (e.request.method !== 'GET') return;
+    const url = new URL(e.request.url);
+    if (url.origin !== self.location.origin) return;
+
+    // Cache-first cho ảnh tĩnh (nhanh tức thì trên mobile 4G; tự đổi khi nâng CACHE version)
+    if (isStaticImageRequest(url)) {
+        e.respondWith(
+            caches.match(e.request, { ignoreSearch: true }).then((cached) => {
+                if (cached) return cached;
+                return fetch(e.request).then((response) => {
+                    if (response.ok) {
+                        const copy = response.clone();
+                        e.waitUntil(caches.open(CACHE).then((c) => c.put(e.request, copy)));
+                    }
+                    return response;
+                });
+            })
+        );
+        return;
+    }
+
+    // Network-first cho HTML/JS/CSS/manifest (luôn nhận bản mới khi deploy Render)
     e.respondWith(
         fetch(e.request, { cache: 'no-cache' })
             .then((response) => {
