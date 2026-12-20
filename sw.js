@@ -1,4 +1,4 @@
-const CACHE = 'cyber-royal-arcade-v15';
+﻿const CACHE = 'cyber-royal-arcade-v16';
 const ASSETS = [
     './',
     './index.html',
@@ -16,6 +16,21 @@ const ASSETS = [
     './game.js',
     './images/sanh-banca.png',
     './images/sanh-doden.png',
+    './images/fish_sprites/fish1.png',
+    './images/fish_sprites/fish2.png',
+    './images/fish_sprites/fish3.png',
+    './images/fish_sprites/fish4.png',
+    './images/fish_sprites/fish5.png',
+    './images/fish_sprites/fish6.png',
+    './images/fish_sprites/fish7.png',
+    './images/fish_sprites/fish8.png',
+    './images/fish_sprites/fish9.png',
+    './images/fish_sprites/fish10.png',
+    './images/fish_sprites/shark1.png',
+    './images/fish_sprites/shark2.png',
+    './images/fish_sprites/coinAni1.png',
+    './images/fish_sprites/coinAni2.png',
+    './images/fish_sprites/web.png',
     './manifest.webmanifest',
     './icons/icon-192.png',
     './icons/icon-512.png'

@@ -2003,6 +2003,7 @@ function spawnRewardCoinsToPlayerBox(originX, originY, spreadSize, totalAmount, 
 }
 
 function onFishDefeated(fish, killerId = getMyUserId(), killerNick = getMyNickname(), killMeta = null) {
+    if (typeof startFishCaptureAnim === 'function') startFishCaptureAnim(fish);
     if (fish === pinnedElectricTarget) {
         pinnedElectricTarget = null;
     }
@@ -2128,7 +2129,16 @@ function roundRectPath(context, x, y, w, h, r) {
     context.closePath();
 }
 
-function drawSpinningCoin(x, y, radius, spinPhase) {
+function drawSpinningCoin(x, y, radius, spinPhase, silver = false) {
+    const fx = window.FISH_FX_SPRITES;
+    const coinImg = fx ? (silver ? fx.coinSilver : fx.coinGold) : null;
+    if (coinImg && coinImg.complete && coinImg.naturalWidth > 0) {
+        const turns = spinPhase / (Math.PI * 2);
+        const frame = ((Math.floor(turns * fx.coinFrames) % fx.coinFrames) + fx.coinFrames) % fx.coinFrames;
+        const size = radius * 2.3;
+        ctx.drawImage(coinImg, 0, frame * fx.coinSize, fx.coinSize, fx.coinSize, x - size / 2, y - size / 2, size, size);
+        return;
+    }
     ctx.save();
     ctx.translate(x, y);
     const scaleX = Math.max(0.24, Math.abs(Math.cos(spinPhase)));
@@ -2365,7 +2375,24 @@ function drawAndUpdateLightningArcs(step60) {
     ctx.restore();
 }
 
+// Cấp pháo 1..5 -> ô lưới trong web.png (từ nhỏ/xám tới lớn/vàng)
+const NET_SPRITE_BY_LEVEL = { 1: 1, 2: 2, 3: 3, 4: 5, 5: 6 };
+
 function drawNet(n) {
+    const fx = window.FISH_FX_SPRITES;
+    if (fx && fx.web && fx.web.complete && fx.web.naturalWidth > 0) {
+        const rect = fx.webRects[NET_SPRITE_BY_LEVEL[n.level] ?? 1] || fx.webRects[1];
+        const scale = (n.radius * 2) / Math.max(rect[2], rect[3]);
+        const dw = rect[2] * scale;
+        const dh = rect[3] * scale;
+        ctx.save();
+        ctx.translate(n.x, n.y);
+        ctx.rotate(n.rotation);
+        ctx.globalAlpha = Math.max(0, Math.min(1, n.alpha * 1.25));
+        ctx.drawImage(fx.web, rect[0], rect[1], rect[2], rect[3], -dw / 2, -dh / 2, dw, dh);
+        ctx.restore();
+        return;
+    }
     ctx.save();
     ctx.translate(n.x, n.y);
     ctx.rotate(n.rotation);
@@ -3030,6 +3057,8 @@ function gameLoop(perfNow) {
         }
     }
 
+    if (typeof updateAndDrawCapturingFishes === 'function') updateAndDrawCapturingFishes();
+
     drawAndUpdateLasers(dtMs);
     drawAndUpdateLightningArcs(step60);
     updateAndDrawActiveDrills(dtMs, step60);
@@ -3218,7 +3247,7 @@ function gameLoop(perfNow) {
         const invT = 1 - t;
         const vx = invT * invT * vc.startX + 2 * invT * t * vc.cpX + t * t * vc.destX;
         const vy = invT * invT * vc.startY + 2 * invT * t * vc.cpY + t * t * vc.destY;
-        drawSpinningCoin(vx, vy, 8.5, roomNowMs * 0.018 + vc.spinPhase);
+        drawSpinningCoin(vx, vy, 8.5, roomNowMs * 0.018 + vc.spinPhase, true);
         if (vc.t >= 1) teammateVisualCoins.splice(i, 1);
     }
 

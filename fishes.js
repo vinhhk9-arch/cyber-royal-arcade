@@ -1302,9 +1302,236 @@ function updateAndDrawActiveDrills(dtMs = 16.67, step60 = 1) {
 }
 
 // =========================================================
+// 4B. SPRITE SHEET CÁ 2D TOP-DOWN (images/fish_sprites/)
+// - Khung xếp dọc: y = frameIndex * h, đầu cá quay sang phải (+X).
+// - Tâm vẽ (cx, cy) = tâm thân cá đo trực tiếp từ PNG để thân cá nằm đúng giữa hitbox tròn (f.x, f.y).
+// - fit: chiều dài hiển thị = f.size * fit (hitbox vẫn là f.size * 0.88 như cũ).
+// =========================================================
+const FISH_SPRITE_BASE = 'images/fish_sprites/';
+const FISH_SPRITE_VERSION = '16';
+const FISH_SPRITE_DEFS = {
+    fish1:  { w: 55,  h: 37,  swim: [0, 3], capture: [4, 7],  regX: 35,  regY: 12,  cx: 30,    cy: 13,    len: 48,  fit: 2.2 },
+    fish2:  { w: 78,  h: 64,  swim: [0, 3], capture: [4, 7],  regX: 58,  regY: 20,  cx: 42.5,  cy: 23,    len: 69,  fit: 2.2 },
+    fish3:  { w: 72,  h: 56,  swim: [0, 3], capture: [4, 7],  regX: 52,  regY: 18,  cx: 38,    cy: 17,    len: 64,  fit: 2.2 },
+    fish4:  { w: 77,  h: 59,  swim: [0, 3], capture: [4, 7],  regX: 57,  regY: 18,  cx: 40.5,  cy: 16.5,  len: 71,  fit: 2.2 },
+    fish5:  { w: 107, h: 122, swim: [0, 3], capture: [4, 7],  regX: 67,  regY: 50,  cx: 58,    cy: 52,    len: 86,  fit: 2.0 },
+    fish6:  { w: 105, h: 79,  swim: [0, 7], capture: [8, 11], regX: 65,  regY: 25,  cx: 59,    cy: 29,    len: 84,  fit: 2.1 },
+    fish7:  { w: 92,  h: 151, swim: [0, 5], capture: [6, 9],  regX: 40,  regY: 50,  cx: 49,    cy: 58.5,  len: 109, fit: 2.0, rot: 1.15 },
+    fish8:  { w: 174, h: 126, swim: [0, 7], capture: [8, 11], regX: 90,  regY: 50,  cx: 83.5,  cy: 46,    len: 149, fit: 2.2 },
+    fish9:  { w: 166, h: 183, swim: [0, 7], capture: [8, 11], regX: 120, regY: 70,  cx: 93,    cy: 76,    len: 140, fit: 2.0 },
+    fish10: { w: 178, h: 187, swim: [0, 5], capture: [6, 9],  regX: 100, regY: 80,  cx: 95.5,  cy: 75,    len: 159, fit: 2.0 },
+    shark1: { w: 509, h: 270, swim: [0, 7], capture: [8, 11], regX: 350, regY: 130, cx: 259.5, cy: 125,   len: 495, fit: 2.6 },
+    shark2: { w: 516, h: 273, swim: [0, 7], capture: [8, 11], regX: 350, regY: 130, cx: 255.5, cy: 132.5, len: 497, fit: 2.6 }
+};
+
+// Map id loài -> sprite (phần tử thứ 2 là biến thể, chọn cố định theo fid để 4 máy thấy giống nhau)
+const FISH_SPRITE_MAP = {
+    clown: ['fish2', 'fish1'],
+    angel: ['fish4', 'fish3'],
+    puffer: ['fish5', 'fish6'],
+    manta_gold: ['fish9'],
+    swordfish: ['fish8'],
+    hammerhead: ['shark1'],
+    jelly_emperor: ['fish7'],
+    jade_turtle: ['fish10'],
+    boss_megalodon: ['shark2']
+    // drill_crab, lightning_fish, nuke_fish, boss_kraken, boss_leviathan_turtle, boss_sea_dragon: giữ vector
+};
+
+function loadFishSpriteImage(file) {
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = `${FISH_SPRITE_BASE}${file}?v=${FISH_SPRITE_VERSION}`;
+    return img;
+}
+
+Object.keys(FISH_SPRITE_DEFS).forEach((key) => {
+    FISH_SPRITE_DEFS[key].img = loadFishSpriteImage(`${key}.png`);
+});
+
+// Hiệu ứng dùng chung cho game.js (xu xoay & lưới)
+window.FISH_FX_SPRITES = {
+    coinSilver: loadFishSpriteImage('coinAni1.png'),
+    coinGold: loadFishSpriteImage('coinAni2.png'),
+    web: loadFishSpriteImage('web.png'),
+    coinFrames: 10,
+    coinSize: 60,
+    webRects: [
+        [319, 355, 116, 118], [0, 399, 137, 142], [163, 355, 156, 162], [242, 181, 180, 174],
+        [0, 244, 163, 155], [242, 0, 191, 181], [0, 0, 242, 244]
+    ]
+};
+
+function isSpriteImageReady(img) {
+    return !!(img && img.complete && img.naturalWidth > 0);
+}
+
+function getFishSpriteDef(f) {
+    if (f._spriteKey === undefined) {
+        const list = FISH_SPRITE_MAP[f.type];
+        if (!list) {
+            f._spriteKey = null;
+        } else {
+            const seed = Math.abs(Number(f.fid) || Number(f.uid) || 0);
+            f._spriteKey = (list.length > 1 && seed % 3 === 2) ? list[1] : list[0];
+        }
+    }
+    if (!f._spriteKey) return null;
+    const def = FISH_SPRITE_DEFS[f._spriteKey];
+    return (def && isSpriteImageReady(def.img)) ? def : null;
+}
+
+function getFishRenderAngle(f) {
+    if (typeof f.renderAngle === 'number') return f.renderAngle;
+    if (typeof f.vx === 'number' && typeof f.vy === 'number') return Math.atan2(f.vy, f.vx);
+    return f.dir === -1 ? Math.PI : 0;
+}
+
+function drawCreatureLabels(f) {
+    // Nhãn tên & thưởng cho Boss / Cá đặc biệt (đã bỏ vĩnh viễn thanh máu trên đầu Boss)
+    if (f.tier === 'boss') {
+        const by = f.y - f.size * 0.82 - 12;
+        ctx.font = '800 11px Chakra Petch, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fef08a';
+        ctx.fillText(f.bossTagText, f.x, by);
+    } else if (f.tier === 'special') {
+        const by = f.y - f.size * 0.95 - 8;
+        ctx.font = '800 10px Chakra Petch, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = f.type === 'nuke_fish' ? '#f87171' : f.accent;
+        ctx.fillText(f.specialTag, f.x, by);
+    }
+}
+
+// Vẽ cá bằng sprite. Trả về false nếu loài chưa có sprite hoặc ảnh chưa tải xong (=> dùng vector fallback)
+function drawCreatureSprite(f, roomNowMs) {
+    const def = getFishSpriteDef(f);
+    if (!def) return false;
+
+    const isFrozen = f.frozenUntilMs > roomNowMs;
+    const isStunned = f.stunFrames > 0;
+
+    // Tốc độ đổi frame tỉ lệ tốc độ bơi; đứng yên khi đóng băng, chậm lại khi bị choáng
+    const fps = isFrozen ? 0 : (6 + Math.min(3.2, f.speed || 1.2) * 2.6) * (isStunned ? 0.3 : 1);
+    if (typeof f._spriteLastMs !== 'number') {
+        f._spriteLastMs = roomNowMs;
+        f._spriteAnimT = ((f.waveOffset || 0) * 3) % 8;
+    }
+    const dt = Math.min(100, Math.max(0, roomNowMs - f._spriteLastMs));
+    f._spriteLastMs = roomNowMs;
+    f._spriteAnimT += dt * fps / 1000;
+    const swimCount = def.swim[1] - def.swim[0] + 1;
+    const frame = def.swim[0] + (Math.floor(f._spriteAnimT) % swimCount);
+
+    const sc = (f.size * def.fit) / def.len;
+    const dw = def.w * sc;
+    const dh = def.h * sc;
+    const dx = -def.cx * sc;
+    const dy = -def.cy * sc;
+
+    ctx.save();
+    ctx.translate(f.x, f.y);
+
+    if (f.tier === 'boss') {
+        const lowHpWarning = f.hp < f.maxHp * 0.35;
+        ctx.fillStyle = lowHpWarning ? '#ef4444' : f.primary;
+        ctx.globalAlpha = lowHpWarning ? 0.22 : 0.12;
+        ctx.beginPath();
+        ctx.arc(0, 0, f.size * 1.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1.0;
+    }
+
+    // Top-down: chỉ xoay theo atan2(vy, vx), không cần lật dọc nên không bao giờ lộn bụng
+    ctx.rotate(getFishRenderAngle(f) + (def.rot || 0));
+    ctx.drawImage(def.img, 0, frame * def.h, def.w, def.h, dx, dy, dw, dh);
+
+    if (f.hitFlash > 0) {
+        // Nháy sáng bằng phép cộng màu GPU (không dùng ctx.filter để không lag mobile)
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = Math.min(0.75, 0.2 + f.hitFlash * 0.1);
+        ctx.drawImage(def.img, 0, frame * def.h, def.w, def.h, dx, dy, dw, dh);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1.0;
+    }
+
+    if (isFrozen) {
+        const rx = def.len * sc * 0.5;
+        ctx.fillStyle = 'rgba(125, 211, 252, 0.3)';
+        ctx.strokeStyle = 'rgba(224, 242, 254, 0.85)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, rx * 0.62, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+    }
+
+    ctx.restore();
+    return true;
+}
+
+// Hiệu ứng giãy (frame capture) ngay tại chỗ khi cá bị hạ — chỉ là hình ảnh, không ảnh hưởng hitbox/thưởng
+const capturingFishes = [];
+
+function startFishCaptureAnim(f) {
+    if (!f || typeof f.x !== 'number' || typeof f.y !== 'number') return;
+    const def = getFishSpriteDef(f);
+    if (!def) return;
+    if (capturingFishes.length >= 24) capturingFishes.shift();
+    capturingFishes.push({
+        def,
+        x: f.x,
+        y: f.y,
+        angle: getFishRenderAngle(f) + (def.rot || 0),
+        sc: (f.size * def.fit) / def.len,
+        startMs: performance.now(),
+        durMs: f.tier === 'boss' ? 1200 : (f.tier === 'large' ? 850 : 650)
+    });
+}
+
+function updateAndDrawCapturingFishes() {
+    if (capturingFishes.length === 0) return;
+    const now = performance.now();
+    for (let i = capturingFishes.length - 1; i >= 0; i--) {
+        const c = capturingFishes[i];
+        const elapsed = now - c.startMs;
+        if (elapsed >= c.durMs) {
+            capturingFishes.splice(i, 1);
+            continue;
+        }
+        const def = c.def;
+        const count = def.capture[1] - def.capture[0] + 1;
+        const frame = def.capture[0] + (Math.floor(elapsed / 80) % count);
+        const fadeStart = c.durMs * 0.65;
+        const alpha = elapsed > fadeStart ? Math.max(0, 1 - (elapsed - fadeStart) / (c.durMs - fadeStart)) : 1;
+        const dw = def.w * c.sc;
+        const dh = def.h * c.sc;
+        const dx = -def.cx * c.sc;
+        const dy = -def.cy * c.sc;
+
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        ctx.rotate(c.angle);
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(def.img, 0, frame * def.h, def.w, def.h, dx, dy, dw, dh);
+        if (elapsed < 140) {
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = 0.6 * (1 - elapsed / 140);
+            ctx.drawImage(def.img, 0, frame * def.h, def.w, def.h, dx, dy, dw, dh);
+        }
+        ctx.restore();
+    }
+}
+
+// =========================================================
 // 5. VẼ ĐỒ HỌA VECTOR GIẢ 3D CHO TỪNG LOÀI CÁ (TỐI ƯU ANTI-LAG MOBILE)
 // =========================================================
 function drawCreature(f, roomNowMs) {
+    if (drawCreatureSprite(f, roomNowMs)) {
+        drawCreatureLabels(f);
+        return;
+    }
     const isFrozen = f.frozenUntilMs > roomNowMs;
     const isStunned = f.stunFrames > 0;
     ctx.save();
@@ -1894,18 +2121,5 @@ function drawCreature(f, roomNowMs) {
 
     ctx.restore();
 
-    // Nhãn tên & thưởng cho Boss / Cá đặc biệt (đã bỏ vĩnh viễn thanh máu trên đầu Boss)
-    if (f.tier === 'boss') {
-        const by = f.y - f.size * 0.82 - 12;
-        ctx.font = '800 11px Chakra Petch, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#fef08a';
-        ctx.fillText(f.bossTagText, f.x, by);
-    } else if (f.tier === 'special') {
-        const by = f.y - f.size * 0.95 - 8;
-        ctx.font = '800 10px Chakra Petch, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = f.type === 'nuke_fish' ? '#f87171' : f.accent;
-        ctx.fillText(f.specialTag, f.x, by);
-    }
+    drawCreatureLabels(f);
 }
