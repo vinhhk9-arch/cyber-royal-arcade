@@ -2962,7 +2962,8 @@ function gameLoop(perfNow) {
     let activeLockTarget = null;
     if (elecOn) {
         if (!pinnedElectricTarget || pinnedElectricTarget.isDead || !fishes.includes(pinnedElectricTarget) ||
-            pinnedElectricTarget.x < 0 || pinnedElectricTarget.x > WORLD_W) {
+            pinnedElectricTarget.x < 0 || pinnedElectricTarget.x > WORLD_W ||
+            pinnedElectricTarget.y < 0 || pinnedElectricTarget.y > WORLD_H) {
             pinnedElectricTarget = getLockedTarget();
         }
         activeLockTarget = pinnedElectricTarget;
@@ -2989,20 +2990,13 @@ function gameLoop(perfNow) {
     coinBoxPulse *= Math.pow(0.85, step60);
     itemRackPulse *= Math.pow(0.90, step60);
 
-    // Cập nhật & vẽ đàn cá bằng dtSec và roomNowMs (đồng nhất 100% trên mọi thiết bị!)
+    // Cập nhật & vẽ đàn cá bằng dtSec và roomNowMs (đồng nhất 100% trên mọi tần số 30/60/120/144Hz!)
     for (let i = fishes.length - 1; i >= 0; i--) {
         const f = fishes[i];
         if (f.stunFrames > 0) f.stunFrames = Math.max(0, f.stunFrames - step60);
         if (f.hitFlash > 0) f.hitFlash = Math.max(0, f.hitFlash - step60);
 
-        const isFrozen = f.frozenUntilMs > roomNowMs;
-        const freezeFactor = isFrozen ? 0.08 : 1.0;
-        const stunFactor = f.stunFrames > 0 ? 0.25 : 1.0;
-        const bossEnrageBoost = (f.tier === 'boss' && f.hp < f.maxHp * 0.4) ? 1.35 : 1.0;
-
-        f.x += (f.speed * 60 * dtSec) * freezeFactor * stunFactor * bossEnrageBoost * f.dir;
-        f.y = f.baseY + Math.sin(roomNowMs * f.waveFreq + f.waveOffset) * f.waveAmp;
-
+        stepFishMotion(f, dtSec, roomNowMs);
         drawCreature(f, roomNowMs);
 
         const offMargin = f.size * 2.5;
@@ -3010,6 +3004,7 @@ function gameLoop(perfNow) {
             if (f.dir === 1 && f.x > WORLD_W + offMargin * 0.6) {
                 if (f.turnsRemaining > 0) {
                     f.dir = -1;
+                    f.heading = Math.PI;
                     f.turnsRemaining--;
                 } else if (isAuthoritativeHost()) {
                     addFloatingText(WORLD_W - 180, f.y, `💨 ${f.name} ĐÃ LẶN TRỐN MẤT!`, '#f43f5e', 1.0);
@@ -3018,6 +3013,7 @@ function gameLoop(perfNow) {
             } else if (f.dir === -1 && f.x < -offMargin * 0.6) {
                 if (f.turnsRemaining > 0) {
                     f.dir = 1;
+                    f.heading = 0;
                     f.turnsRemaining--;
                 } else if (isAuthoritativeHost()) {
                     addFloatingText(180, f.y, `💨 ${f.name} ĐÃ LẶN TRỐN MẤT!`, '#f43f5e', 1.0);
@@ -3025,7 +3021,10 @@ function gameLoop(perfNow) {
                 }
             }
         } else {
-            if ((f.dir === 1 && f.x > WORLD_W + offMargin) || (f.dir === -1 && f.x < -offMargin)) {
+            const isOutside =
+                f.x < -offMargin || f.x > WORLD_W + offMargin ||
+                f.y < -offMargin || f.y > WORLD_H + offMargin;
+            if (isOutside && (f.hasEnteredArena || (perfNow - (f.spawnedLocalAt || 0) > 2600))) {
                 fishes.splice(i, 1);
             }
         }
@@ -3339,15 +3338,23 @@ function applyRemoteWorldSnapshot(snap, snapTimestampMs = 0) {
 
         const existing = byFid.get(pkt.fid);
         if (existing) {
-            const targetX = computePredictedFishX(pkt, nowMs);
-            const errX = targetX - existing.x;
-            if (Math.abs(errX) > 36) {
-                existing.x = targetX;
+            const pred = computePredictedFishState(pkt, nowMs);
+            if (typeof existing.baseX !== 'number') existing.baseX = existing.x;
+            const errBx = pred.baseX - existing.baseX;
+            const errBy = pred.baseY - existing.baseY;
+            if (Math.hypot(errBx, errBy) > 42) {
+                existing.baseX = pred.baseX;
+                existing.baseY = pred.baseY;
+                existing.x = pred.x;
+                existing.y = pred.y;
             } else {
-                existing.x += errX * 0.58;
+                existing.baseX += errBx * 0.58;
+                existing.baseY += errBy * 0.58;
             }
-            existing.baseY = pkt.by;
-            existing.dir = pkt.d;
+            existing.isFreeSwim = pred.isFreeSwim;
+            existing.heading = pred.heading;
+            existing.turnRate = pred.turnRate;
+            existing.dir = pred.dir;
             existing.speed = pkt.sp || existing.speed;
             existing.maxHp = pkt.mhp || existing.maxHp;
             if (typeof pkt.hp === 'number' && isFinite(pkt.hp)) {

@@ -296,14 +296,121 @@ function countActiveBosses() {
     return count;
 }
 
+function normalizeAngleRad(a) {
+    let r = a;
+    while (r > Math.PI) r -= Math.PI * 2;
+    while (r < -Math.PI) r += Math.PI * 2;
+    return r;
+}
+
+function advanceArcBase(baseX, baseY, heading, turnRate, baseSpeedPx, effDt) {
+    const nextHeading = normalizeAngleRad(heading + turnRate * effDt);
+    if (Math.abs(turnRate) > 0.0005) {
+        const radius = baseSpeedPx / turnRate;
+        return {
+            baseX: baseX + radius * (Math.sin(nextHeading) - Math.sin(heading)),
+            baseY: baseY - radius * (Math.cos(nextHeading) - Math.cos(heading)),
+            heading: nextHeading
+        };
+    }
+    return {
+        baseX: baseX + Math.cos(heading) * baseSpeedPx * effDt,
+        baseY: baseY + Math.sin(heading) * baseSpeedPx * effDt,
+        heading: nextHeading
+    };
+}
+
+function computeFishPoseFromBase(baseX, baseY, heading, speed, waveAmp, waveFreq, waveOffset, isFreeSwim, dir, moveFactor, roomNowMs) {
+    const wavePhase = roomNowMs * waveFreq + waveOffset;
+    const baseSpeedPx = speed * 60;
+    const fwdSpeed = baseSpeedPx * moveFactor;
+    const rippleVel = Math.cos(wavePhase) * waveAmp * waveFreq * 1000 * moveFactor;
+
+    if (isFreeSwim) {
+        const cosH = Math.cos(heading);
+        const sinH = Math.sin(heading);
+        const nx = -sinH;
+        const ny = cosH;
+        const ripple = Math.sin(wavePhase) * waveAmp;
+        const x = baseX + nx * ripple;
+        const y = baseY + ny * ripple;
+        const vx = cosH * fwdSpeed + nx * rippleVel;
+        const vy = sinH * fwdSpeed + ny * rippleVel;
+        const velAngle = (Math.abs(vx) + Math.abs(vy) > 0.001) ? Math.atan2(vy, vx) : heading;
+        return { x, y, vx, vy, velAngle };
+    }
+
+    const x = baseX;
+    const y = baseY + Math.sin(wavePhase) * waveAmp;
+    const vx = fwdSpeed * dir;
+    const vy = rippleVel;
+    const velAngle = (Math.abs(vx) + Math.abs(vy) > 0.001) ? Math.atan2(vy, vx) : (dir === -1 ? Math.PI : 0);
+    return { x, y, vx, vy, velAngle };
+}
+
+function stepFishMotion(f, dtSec, roomNowMs) {
+    const isFrozen = f.frozenUntilMs > roomNowMs;
+    const freezeFactor = isFrozen ? 0.08 : 1.0;
+    const stunFactor = f.stunFrames > 0 ? 0.25 : 1.0;
+    const bossEnrageBoost = (f.tier === 'boss' && f.hp < f.maxHp * 0.4) ? 1.35 : 1.0;
+    const moveFactor = freezeFactor * stunFactor * bossEnrageBoost;
+    const effDt = dtSec * moveFactor;
+    const baseSpeedPx = f.speed * 60;
+
+    if (typeof f.baseX !== 'number') f.baseX = f.x;
+    if (typeof f.heading !== 'number') f.heading = f.dir === -1 ? Math.PI : 0;
+    if (typeof f.turnRate !== 'number') f.turnRate = 0;
+
+    if (f.isFreeSwim) {
+        const next = advanceArcBase(f.baseX, f.baseY, f.heading, f.turnRate, baseSpeedPx, effDt);
+        f.baseX = next.baseX;
+        f.baseY = next.baseY;
+        f.heading = next.heading;
+        f.dir = Math.cos(f.heading) >= 0 ? 1 : -1;
+    } else {
+        f.baseX += baseSpeedPx * effDt * f.dir;
+        f.heading = f.dir === -1 ? Math.PI : 0;
+    }
+
+    const pose = computeFishPoseFromBase(
+        f.baseX, f.baseY, f.heading, f.speed,
+        f.waveAmp, f.waveFreq, f.waveOffset,
+        Boolean(f.isFreeSwim), f.dir, moveFactor, roomNowMs
+    );
+
+    f.x = pose.x;
+    f.y = pose.y;
+    f.vx = pose.vx;
+    f.vy = pose.vy;
+
+    if (typeof f.renderAngle !== 'number') {
+        f.renderAngle = pose.velAngle;
+    } else {
+        const diff = normalizeAngleRad(pose.velAngle - f.renderAngle);
+        const blend = Math.min(1, dtSec * 14);
+        f.renderAngle = normalizeAngleRad(f.renderAngle + diff * blend);
+    }
+
+    if (!f.hasEnteredArena && f.x >= 0 && f.x <= WORLD_W && f.y >= 0 && f.y <= WORLD_H) {
+        f.hasEnteredArena = true;
+    }
+}
+
 function serializeFishPacket(f, nowMs = getRoomServerMs()) {
+    const bx = typeof f.baseX === 'number' ? f.baseX : f.x;
+    const by = typeof f.baseY === 'number' ? f.baseY : f.y;
+    const ang = typeof f.heading === 'number' ? f.heading : (f.dir === -1 ? Math.PI : 0);
+    const trt = typeof f.turnRate === 'number' ? f.turnRate : 0;
     return {
         fid: f.fid,
         boss: f.tier === 'boss' ? 1 : 0,
         idx: f.catIdx || 0,
-        x: Number(f.x.toFixed(1)),
-        by: Math.round(f.baseY),
+        x: Number(bx.toFixed(1)),
+        by: Number(by.toFixed(1)),
         d: f.dir,
+        fs: f.isFreeSwim ? 1 : 0,
+        ang: Number(ang.toFixed(4)),
+        trt: Number(trt.toFixed(4)),
         sp: Number(f.speed.toFixed(3)),
         hp: Math.max(1, Math.round(f.hp)),
         mhp: Math.round(f.maxHp),
@@ -318,12 +425,62 @@ function serializeFishPacket(f, nowMs = getRoomServerMs()) {
     };
 }
 
-function computePredictedFishX(pkt, nowMs) {
+function computePredictedFishState(pkt, nowMs) {
     const sentAt = Number(pkt.at) || nowMs;
     const elapsedSec = Math.max(0, Math.min(2.8, (nowMs - sentAt) / 1000));
     const freezeMul = (Number(pkt.fm) || 0) > 0 ? 0.08 : 1.0;
     const enrageMul = (pkt.boss === 1 && pkt.hp < pkt.mhp * 0.4) ? 1.35 : 1.0;
-    return Number(pkt.x) + (Number(pkt.sp) * 60 * freezeMul * enrageMul * Number(pkt.d)) * elapsedSec;
+    const moveFactor = freezeMul * enrageMul;
+    const effDt = elapsedSec * moveFactor;
+
+    const speed = Number(pkt.sp) || 1.2;
+    const dir = Number(pkt.d) === -1 ? -1 : 1;
+    const isFreeSwim = pkt.fs === 1 && pkt.boss !== 1;
+    const startBaseX = Number(pkt.x) || 0;
+    const startBaseY = Number(pkt.by) || (WORLD_H / 2);
+    const startHeading = typeof pkt.ang === 'number' ? pkt.ang : (dir === -1 ? Math.PI : 0);
+    const turnRate = isFreeSwim ? (Number(pkt.trt) || 0) : 0;
+
+    let baseX = startBaseX;
+    let baseY = startBaseY;
+    let heading = startHeading;
+
+    if (isFreeSwim) {
+        const next = advanceArcBase(startBaseX, startBaseY, startHeading, turnRate, speed * 60, effDt);
+        baseX = next.baseX;
+        baseY = next.baseY;
+        heading = next.heading;
+    } else {
+        baseX = startBaseX + (speed * 60 * effDt) * dir;
+        heading = dir === -1 ? Math.PI : 0;
+    }
+
+    const wa = Number(pkt.wa) || 12;
+    const wf = Number(pkt.wf) || 0.002;
+    const wo = Number(pkt.wo) || 0;
+    const pose = computeFishPoseFromBase(
+        baseX, baseY, heading, speed, wa, wf, wo, isFreeSwim,
+        isFreeSwim ? (Math.cos(heading) >= 0 ? 1 : -1) : dir,
+        moveFactor, nowMs
+    );
+
+    return {
+        baseX,
+        baseY,
+        heading,
+        turnRate,
+        isFreeSwim,
+        dir: isFreeSwim ? (Math.cos(heading) >= 0 ? 1 : -1) : dir,
+        x: pose.x,
+        y: pose.y,
+        vx: pose.vx,
+        vy: pose.vy,
+        velAngle: pose.velAngle
+    };
+}
+
+function computePredictedFishX(pkt, nowMs) {
+    return computePredictedFishState(pkt, nowMs).x;
 }
 
 function spawnFishFromNetwork(pkt, silentBossBanner = false, snapTimestampMs = 0) {
@@ -336,9 +493,9 @@ function spawnFishFromNetwork(pkt, silentBossBanner = false, snapTimestampMs = 0
     }
     if (pkt.fid >= nextFishUid) nextFishUid = pkt.fid + 1;
 
-    const startX = computePredictedFishX(pkt, nowMs);
+    const pred = computePredictedFishState(pkt, nowMs);
     const frozenUntilMs = (Number(pkt.fm) || 0) > 0 ? (nowMs + Number(pkt.fm)) : 0;
-    const startY = pkt.by + Math.sin(nowMs * pkt.wf + pkt.wo) * pkt.wa;
+    const inArena = pred.x >= 0 && pred.x <= WORLD_W && pred.y >= 0 && pred.y <= WORLD_H;
 
     if (pkt.boss === 1) {
         const chosen = BOSS_CATALOG[(pkt.idx || 0) % BOSS_CATALOG.length];
@@ -349,10 +506,18 @@ function spawnFishFromNetwork(pkt, silentBossBanner = false, snapTimestampMs = 0
             type: chosen.id,
             name: chosen.name,
             tier: 'boss',
-            x: startX,
-            y: startY,
-            baseY: pkt.by,
-            dir: pkt.d,
+            x: pred.x,
+            y: pred.y,
+            baseX: pred.baseX,
+            baseY: pred.baseY,
+            dir: pred.dir,
+            heading: pred.heading,
+            turnRate: 0,
+            isFreeSwim: false,
+            vx: pred.vx,
+            vy: pred.vy,
+            renderAngle: pred.velAngle,
+            hasEnteredArena: inArena,
             size: chosen.size,
             speed: pkt.sp || chosen.speed,
             hp: pkt.hp,
@@ -398,10 +563,18 @@ function spawnFishFromNetwork(pkt, silentBossBanner = false, snapTimestampMs = 0
         type: chosen.id,
         name: chosen.name,
         tier: chosen.tier,
-        x: startX,
-        y: startY,
-        baseY: pkt.by,
-        dir: pkt.d,
+        x: pred.x,
+        y: pred.y,
+        baseX: pred.baseX,
+        baseY: pred.baseY,
+        dir: pred.dir,
+        heading: pred.heading,
+        turnRate: pred.turnRate,
+        isFreeSwim: pred.isFreeSwim,
+        vx: pred.vx,
+        vy: pred.vy,
+        renderAngle: pred.velAngle,
+        hasEnteredArena: inArena,
         size: chosen.size,
         speed: pkt.sp || chosen.speed,
         hp: pkt.hp,
@@ -465,6 +638,51 @@ function reconstructFishStubFromKillPacket(pkt) {
     };
 }
 
+function pickFreeSwimSpawn(size, tier, spreadAcrossScreen = false) {
+    const margin = size * 1.95;
+    let startX;
+    let startY;
+    let heading;
+
+    if (spreadAcrossScreen) {
+        startX = 110 + Math.random() * (WORLD_W - 220);
+        startY = 100 + Math.random() * (WORLD_H - 200);
+        heading = normalizeAngleRad((Math.random() * 2 - 1) * Math.PI);
+    } else {
+        // Phân bổ 4 cạnh (trái 28%, phải 28%, trên 14%, dưới 14%) và 4 góc (16%)
+        const r = Math.random();
+        if (r < 0.28) {
+            startX = -margin;
+            startY = 95 + Math.random() * (WORLD_H - 190);
+        } else if (r < 0.56) {
+            startX = WORLD_W + margin;
+            startY = 95 + Math.random() * (WORLD_H - 190);
+        } else if (r < 0.70) {
+            startX = 140 + Math.random() * (WORLD_W - 280);
+            startY = -margin;
+        } else if (r < 0.84) {
+            startX = 140 + Math.random() * (WORLD_W - 280);
+            startY = WORLD_H + margin;
+        } else {
+            const corner = Math.floor(Math.random() * 4);
+            const cOff = margin * 0.72;
+            if (corner === 0) { startX = -cOff; startY = -cOff; }
+            else if (corner === 1) { startX = WORLD_W + cOff; startY = -cOff; }
+            else if (corner === 2) { startX = -cOff; startY = WORLD_H + cOff; }
+            else { startX = WORLD_W + cOff; startY = WORLD_H + cOff; }
+        }
+
+        // Luôn hướng vào vùng trung tâm để cả 4 trụ súng đều dễ bắn
+        const targetX = 250 + Math.random() * (WORLD_W - 500);
+        const targetY = 145 + Math.random() * (WORLD_H - 290);
+        heading = normalizeAngleRad(Math.atan2(targetY - startY, targetX - startX) + (Math.random() - 0.5) * 0.2);
+    }
+
+    const maxTurn = (tier === 'large' || tier === 'special') ? 0.085 : 0.145;
+    const turnRate = Number(((Math.random() * 2 - 1) * maxTurn).toFixed(4));
+    return { startX, startY, heading, turnRate };
+}
+
 function spawnRegularOrLargeFish(spreadAcrossScreen = false) {
     if (!isAuthoritativeHost()) return;
     if (document.hidden) return;
@@ -490,13 +708,19 @@ function spawnRegularOrLargeFish(spreadAcrossScreen = false) {
         rand -= item.weight;
     }
 
-    const fromLeft = Math.random() < 0.5;
-    const margin = chosen.size * 2.1;
-    // Vùng bơi an toàn y = 96..494, không chạm 2 trụ trên (y=42) và khay dưới (y=534)
-    const yPos = 96 + Math.random() * (WORLD_H - 202);
-    // Độ khó & máu cá chuẩn hóa theo bảng cấu hình Server để thanh HP hiển thị khớp 100% với Server
+    const spawn = pickFreeSwimSpawn(chosen.size, chosen.tier, spreadAcrossScreen);
+    // Độ khó & máu cá chuẩn hóa theo bảng cấu hình Server để đồng bộ 100% với Server
     const scaledReward = chosen.reward;
     const scaledHp = Math.round(chosen.hp);
+    const speedVal = Number((chosen.speed * (0.92 + Math.random() * 0.22)).toFixed(3));
+    const waveAmp = chosen.tier === 'large' || chosen.tier === 'special' ? (8 + Math.random() * 10) : (10 + Math.random() * 13);
+    const waveFreq = 0.0018 + Math.random() * 0.0013;
+    const waveOffset = Math.random() * Math.PI * 2;
+    const dir = Math.cos(spawn.heading) >= 0 ? 1 : -1;
+    const pose = computeFishPoseFromBase(
+        spawn.startX, spawn.startY, spawn.heading, speedVal,
+        waveAmp, waveFreq, waveOffset, true, dir, 1.0, nowMs
+    );
 
     const newFish = {
         fid: nextFishUid++,
@@ -504,12 +728,20 @@ function spawnRegularOrLargeFish(spreadAcrossScreen = false) {
         type: chosen.id,
         name: chosen.name,
         tier: chosen.tier,
-        x: spreadAcrossScreen ? (100 + Math.random() * (WORLD_W - 200)) : (fromLeft ? -margin : WORLD_W + margin),
-        y: yPos,
-        baseY: yPos,
-        dir: fromLeft ? 1 : -1,
+        x: pose.x,
+        y: pose.y,
+        baseX: spawn.startX,
+        baseY: spawn.startY,
+        dir,
+        heading: spawn.heading,
+        turnRate: spawn.turnRate,
+        isFreeSwim: true,
+        vx: pose.vx,
+        vy: pose.vy,
+        renderAngle: pose.velAngle,
+        hasEnteredArena: Boolean(spreadAcrossScreen),
         size: chosen.size,
-        speed: Number((chosen.speed * (0.92 + Math.random() * 0.22)).toFixed(3)),
+        speed: speedVal,
         hp: scaledHp,
         maxHp: scaledHp,
         armor: chosen.armor || 0.1,
@@ -520,9 +752,9 @@ function spawnRegularOrLargeFish(spreadAcrossScreen = false) {
         primary: chosen.primary,
         secondary: chosen.secondary,
         accent: chosen.accent,
-        waveAmp: chosen.tier === 'large' || chosen.tier === 'special' ? (10 + Math.random() * 12) : (13 + Math.random() * 16),
-        waveFreq: 0.0018 + Math.random() * 0.0013,
-        waveOffset: Math.random() * Math.PI * 2,
+        waveAmp,
+        waveFreq,
+        waveOffset,
         hitFlash: 0,
         stunFrames: 0,
         frozenUntilMs: 0,
@@ -559,10 +791,20 @@ function spawnBoss(forceSpecificIndex = null, fromHostRequest = false, customSta
     const fromLeft = Math.random() < 0.5;
     const margin = chosen.size * 2.0;
     const yPos = 135 + Math.random() * (WORLD_H - 280);
+    const startX = customStartX !== null ? customStartX : (fromLeft ? -margin : WORLD_W + margin);
+    const dir = fromLeft ? 1 : -1;
+    const heading = dir === 1 ? 0 : Math.PI;
     const scaledHp = Math.round(chosen.hp);
     const scaledReward = Math.round(chosen.reward);
     const formattedReward = formatFishReward(scaledReward);
     const nowMs = getRoomServerMs();
+    const waveAmp = 15 + Math.random() * 12;
+    const waveFreq = 0.0014;
+    const waveOffset = Math.random() * Math.PI * 2;
+    const pose = computeFishPoseFromBase(
+        startX, yPos, heading, chosen.speed,
+        waveAmp, waveFreq, waveOffset, false, dir, 1.0, nowMs
+    );
 
     const newBoss = {
         fid: nextFishUid++,
@@ -570,10 +812,18 @@ function spawnBoss(forceSpecificIndex = null, fromHostRequest = false, customSta
         type: chosen.id,
         name: chosen.name,
         tier: 'boss',
-        x: customStartX !== null ? customStartX : (fromLeft ? -margin : WORLD_W + margin),
-        y: yPos,
+        x: pose.x,
+        y: pose.y,
+        baseX: startX,
         baseY: yPos,
-        dir: fromLeft ? 1 : -1,
+        dir,
+        heading,
+        turnRate: 0,
+        isFreeSwim: false,
+        vx: pose.vx,
+        vy: pose.vy,
+        renderAngle: pose.velAngle,
+        hasEnteredArena: customStartX !== null,
         size: chosen.size,
         speed: chosen.speed,
         hp: scaledHp,
@@ -586,9 +836,9 @@ function spawnBoss(forceSpecificIndex = null, fromHostRequest = false, customSta
         primary: chosen.primary,
         secondary: chosen.secondary,
         accent: chosen.accent,
-        waveAmp: 15 + Math.random() * 12,
-        waveFreq: 0.0014,
-        waveOffset: Math.random() * Math.PI * 2,
+        waveAmp,
+        waveFreq,
+        waveOffset,
         hitFlash: 0,
         stunFrames: 0,
         frozenUntilMs: 0,
@@ -1052,22 +1302,46 @@ function updateAndDrawActiveDrills(dtMs = 16.67, step60 = 1) {
 }
 
 // =========================================================
-// 5. VẼ ĐỒ HỌA VECTOR CHO TỪNG LOÀI CÁ (TỐI ƯU ANTI-LAG)
+// 5. VẼ ĐỒ HỌA VECTOR GIẢ 3D CHO TỪNG LOÀI CÁ (TỐI ƯU ANTI-LAG MOBILE)
 // =========================================================
 function drawCreature(f, roomNowMs) {
     const isFrozen = f.frozenUntilMs > roomNowMs;
+    const isStunned = f.stunFrames > 0;
     ctx.save();
     ctx.translate(f.x, f.y);
 
-    const vy = Math.cos(roomNowMs * f.waveFreq + f.waveOffset) * f.waveAmp * f.waveFreq * 14;
-    const tilt = Math.atan2(vy, f.speed) * 0.32;
-    if (f.dir === -1) ctx.scale(-1, 1);
-    ctx.rotate(tilt);
+    // Xoay chuẩn theo vector vận tốc thực atan2(vy, vx) & lật bụng khi bơi sang trái để không lộn ngược
+    const velAngle = typeof f.renderAngle === 'number'
+        ? f.renderAngle
+        : (typeof f.vx === 'number' && typeof f.vy === 'number'
+            ? Math.atan2(f.vy, f.vx)
+            : (f.dir === -1 ? Math.PI : 0));
+    const isFlippedY = Math.abs(velAngle) > Math.PI * 0.5;
+    ctx.rotate(velAngle);
+    if (isFlippedY) ctx.scale(1, -1);
 
     const s = f.size;
     const isFlashing = f.hitFlash > 0;
-    const animTime = (isFrozen || f.stunFrames > 0) ? roomNowMs * 0.15 : roomNowMs;
-    const tailSwing = Math.sin(animTime * 0.014 * f.speed + f.waveOffset) * (s * 0.22);
+    const animTime = (isFrozen || isStunned) ? roomNowMs * 0.14 : roomNowMs;
+
+    // Sóng sin truyền 3 pha từ đầu → thân → đuôi tạo cảm giác bơi 3D mượt
+    const swimSpeed = 0.0105 + Math.min(3.2, f.speed || 1.2) * 0.0024;
+    const phase = animTime * swimSpeed + f.waveOffset;
+    const headW = Math.sin(phase);
+    const midW = Math.sin(phase - 1.15);
+    const tailW = Math.sin(phase - 2.25);
+    const finW = Math.sin(phase - 0.65);
+
+    const bank = Math.max(-1, Math.min(1, (f.turnRate || 0) * 3.8)) * (isFlippedY ? -1 : 1);
+    const perspX = 1 - Math.abs(midW) * 0.042;
+    const perspY = 1 + headW * 0.032 + bank * 0.045;
+    ctx.scale(perspX, perspY);
+
+    const headNod = headW * (s * 0.055);
+    const bodyBend = midW * (s * 0.14);
+    const tailSwing = tailW * (s * 0.29);
+    const finBeat = finW * (s * 0.16);
+    const highDetail3D = !(window.arcadeIsMobileGame && fishes.length > 26);
 
     if (f.tier === 'boss') {
         const lowHpWarning = f.hp < f.maxHp * 0.35;
@@ -1096,71 +1370,92 @@ function drawCreature(f, roomNowMs) {
                 const ly = side * s * 0.48;
                 const lx = leg * s * 0.26;
                 ctx.moveTo(lx, ly * 0.5);
-                ctx.lineTo(lx - 6, ly + side * Math.sin(animTime * 0.02 + leg) * 5);
+                ctx.lineTo(lx - 6, ly + side * Math.sin(phase * 1.4 + leg) * 5.5);
             }
         }
         ctx.stroke();
 
         ctx.fillStyle = isFlashing ? '#ffffff' : f.primary;
         ctx.beginPath();
-        ctx.ellipse(0, 0, s * 0.72, s * 0.58, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, bodyBend * 0.25, s * 0.72, s * 0.58, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.lineWidth = 2.5;
         ctx.strokeStyle = '#fef08a';
         ctx.stroke();
 
+        if (!isFlashing) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+            ctx.beginPath();
+            ctx.ellipse(s * 0.05, -s * 0.2 + bodyBend * 0.2, s * 0.45, s * 0.18, -0.1, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        const drillSpin = Math.sin(phase * 2.4) * (s * 0.04);
         ctx.fillStyle = isFlashing ? '#ffffff' : '#e2e8f0';
         ctx.beginPath();
-        ctx.moveTo(s * 0.5, -s * 0.28);
-        ctx.lineTo(s * 1.28, 0);
-        ctx.lineTo(s * 0.5, s * 0.28);
+        ctx.moveTo(s * 0.5, -s * 0.28 + headNod * 0.5);
+        ctx.lineTo(s * 1.28, headNod + drillSpin);
+        ctx.lineTo(s * 0.5, s * 0.28 + headNod * 0.5);
         ctx.closePath();
         ctx.fill();
 
         ctx.strokeStyle = '#0284c7';
         ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.moveTo(s * 0.65, -s * 0.18);
-        ctx.lineTo(s * 0.85, s * 0.18);
-        ctx.moveTo(s * 0.9, -s * 0.1);
-        ctx.lineTo(s * 1.05, s * 0.1);
+        ctx.moveTo(s * 0.65, -s * 0.18 + drillSpin);
+        ctx.lineTo(s * 0.85, s * 0.18 + drillSpin);
+        ctx.moveTo(s * 0.9, -s * 0.1 - drillSpin);
+        ctx.lineTo(s * 1.05, s * 0.1 - drillSpin);
         ctx.stroke();
 
     } else if (f.type === 'lightning_fish') {
+        // Đuôi vẫy lệch pha 3D
         ctx.fillStyle = isFlashing ? '#ffffff' : '#facc15';
         ctx.beginPath();
-        ctx.moveTo(-s * 0.75, 0);
-        ctx.lineTo(-s * 1.38, -s * 0.52 + tailSwing);
-        ctx.lineTo(-s * 1.15, 0);
-        ctx.lineTo(-s * 1.38, s * 0.52 + tailSwing);
+        ctx.moveTo(-s * 0.72, bodyBend * 0.65);
+        ctx.lineTo(-s * 1.4, -s * 0.52 + tailSwing);
+        ctx.lineTo(-s * 1.12, tailSwing * 0.45);
+        ctx.lineTo(-s * 1.4, s * 0.52 + tailSwing);
         ctx.closePath();
         ctx.fill();
 
+        // Thân uốn cong theo sóng sống lưng
         ctx.fillStyle = isFlashing ? '#ffffff' : f.primary;
         ctx.beginPath();
-        ctx.ellipse(0, 0, s * 0.88, s * 0.42, 0, 0, Math.PI * 2);
+        ctx.moveTo(s * 0.92, headNod);
+        ctx.quadraticCurveTo(s * 0.1, -s * 0.48 + bodyBend * 0.55, -s * 0.82, bodyBend * 0.7);
+        ctx.quadraticCurveTo(s * 0.1, s * 0.48 + bodyBend * 0.55, s * 0.92, headNod);
+        ctx.closePath();
         ctx.fill();
         ctx.lineWidth = 2;
         ctx.strokeStyle = '#fef08a';
         ctx.stroke();
 
+        if (!isFlashing) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+            ctx.beginPath();
+            ctx.ellipse(s * 0.15, -s * 0.16 + bodyBend * 0.35, s * 0.45, s * 0.1, 0, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
         ctx.fillStyle = '#facc15';
         ctx.beginPath();
-        ctx.moveTo(s * 0.35, -s * 0.18);
-        ctx.lineTo(-s * 0.05, s * 0.02);
-        ctx.lineTo(s * 0.1, s * 0.05);
-        ctx.lineTo(-s * 0.35, s * 0.2);
-        ctx.lineTo(s * 0.05, -s * 0.02);
-        ctx.lineTo(-s * 0.1, -s * 0.06);
+        ctx.moveTo(s * 0.35, -s * 0.18 + bodyBend * 0.3);
+        ctx.lineTo(-s * 0.05, s * 0.02 + bodyBend * 0.4);
+        ctx.lineTo(s * 0.1, s * 0.05 + bodyBend * 0.4);
+        ctx.lineTo(-s * 0.35, s * 0.2 + bodyBend * 0.5);
+        ctx.lineTo(s * 0.05, -s * 0.02 + bodyBend * 0.4);
+        ctx.lineTo(-s * 0.1, -s * 0.06 + bodyBend * 0.4);
         ctx.closePath();
         ctx.fill();
 
     } else if (f.type === 'nuke_fish') {
+        const spin = animTime * 0.0022;
         ctx.strokeStyle = isFlashing ? '#ffffff' : '#facc15';
         ctx.lineWidth = 4.5;
         ctx.beginPath();
         for (let i = 0; i < 8; i++) {
-            const a = (i * Math.PI * 2) / 8;
+            const a = spin + (i * Math.PI * 2) / 8;
             ctx.moveTo(Math.cos(a) * s * 0.5, Math.sin(a) * s * 0.5);
             ctx.lineTo(Math.cos(a) * s * 0.94, Math.sin(a) * s * 0.94);
         }
@@ -1173,6 +1468,13 @@ function drawCreature(f, roomNowMs) {
         ctx.lineWidth = 3.5;
         ctx.strokeStyle = '#ef4444';
         ctx.stroke();
+
+        if (!isFlashing) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+            ctx.beginPath();
+            ctx.arc(-s * 0.18, -s * 0.22, s * 0.22, 0, Math.PI * 2);
+            ctx.fill();
+        }
 
         const pulseCore = 0.24 + Math.abs(Math.sin(animTime * 0.012)) * 0.15;
         ctx.fillStyle = '#facc15';
@@ -1187,107 +1489,132 @@ function drawCreature(f, roomNowMs) {
         ctx.beginPath();
         for (let t = 0; t < 8; t++) {
             const spreadY = ((t - 3.5) / 3.5) * s * 0.65;
-            const wave1 = Math.sin(animTime * 0.008 + t * 0.9) * (s * 0.24);
-            const wave2 = Math.cos(animTime * 0.008 + t * 0.9) * (s * 0.3);
-            ctx.moveTo(-s * 0.2, spreadY * 0.5);
+            const wave1 = Math.sin(phase * 0.85 + t * 0.85) * (s * 0.26);
+            const wave2 = Math.cos(phase * 0.85 + t * 0.85) * (s * 0.34);
+            ctx.moveTo(-s * 0.2, spreadY * 0.5 + bodyBend * 0.3);
             ctx.bezierCurveTo(
                 -s * 0.7, spreadY + wave1,
                 -s * 1.15, spreadY + wave2,
-                -s * 1.55, spreadY * 1.2 + wave1
+                -s * 1.6, spreadY * 1.2 + wave1 + tailSwing * 0.3
             );
         }
         ctx.stroke();
 
+        const mantlePulse = 1 + headW * 0.06;
         ctx.fillStyle = isFlashing ? '#ffffff' : f.primary;
         ctx.beginPath();
-        ctx.moveTo(s * 1.05, 0);
-        ctx.quadraticCurveTo(s * 0.4, -s * 0.75, -s * 0.35, -s * 0.52);
-        ctx.lineTo(-s * 0.25, s * 0.52);
-        ctx.quadraticCurveTo(s * 0.4, s * 0.75, s * 1.05, 0);
+        ctx.moveTo(s * 1.08 * mantlePulse, headNod);
+        ctx.quadraticCurveTo(s * 0.4, -s * 0.76 + bodyBend * 0.3, -s * 0.35, -s * 0.52 + bodyBend * 0.4);
+        ctx.lineTo(-s * 0.25, s * 0.52 + bodyBend * 0.4);
+        ctx.quadraticCurveTo(s * 0.4, s * 0.76 + bodyBend * 0.3, s * 1.08 * mantlePulse, headNod);
         ctx.closePath();
         ctx.fill();
 
+        if (!isFlashing) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+            ctx.beginPath();
+            ctx.ellipse(s * 0.32, -s * 0.24 + bodyBend * 0.2, s * 0.42, s * 0.14, -0.18, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
         ctx.fillStyle = isFlashing ? '#ffffff' : f.accent;
         ctx.beginPath();
-        ctx.ellipse(s * 0.25, 0, s * 0.42, s * 0.28, 0, 0, Math.PI * 2);
+        ctx.ellipse(s * 0.25, bodyBend * 0.2, s * 0.42, s * 0.28, 0, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.fillStyle = '#fef08a';
         ctx.beginPath();
-        ctx.arc(s * 0.25, -s * 0.2, s * 0.14, 0, Math.PI * 2);
-        ctx.arc(s * 0.25, s * 0.2, s * 0.14, 0, Math.PI * 2);
+        ctx.arc(s * 0.25, -s * 0.2 + headNod * 0.4, s * 0.14, 0, Math.PI * 2);
+        ctx.arc(s * 0.25, s * 0.2 + headNod * 0.4, s * 0.14, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#dc2626';
         ctx.beginPath();
-        ctx.arc(s * 0.29, -s * 0.2, s * 0.06, 0, Math.PI * 2);
-        ctx.arc(s * 0.29, s * 0.2, s * 0.06, 0, Math.PI * 2);
+        ctx.arc(s * 0.29, -s * 0.2 + headNod * 0.4, s * 0.06, 0, Math.PI * 2);
+        ctx.arc(s * 0.29, s * 0.2 + headNod * 0.4, s * 0.06, 0, Math.PI * 2);
         ctx.fill();
 
     } else if (f.type === 'boss_megalodon') {
+        // Đuôi cá mập vẫy mạnh lệch pha
         ctx.fillStyle = isFlashing ? '#fff' : f.secondary;
         ctx.beginPath();
-        ctx.moveTo(-s * 0.85, 0);
-        ctx.lineTo(-s * 1.55, -s * 0.7 + tailSwing);
-        ctx.lineTo(-s * 1.25, tailSwing * 0.3);
-        ctx.lineTo(-s * 1.55, s * 0.7 + tailSwing);
+        ctx.moveTo(-s * 0.85, bodyBend * 0.8);
+        ctx.lineTo(-s * 1.58, -s * 0.74 + tailSwing);
+        ctx.lineTo(-s * 1.24, tailSwing * 0.45);
+        ctx.lineTo(-s * 1.58, s * 0.74 + tailSwing);
         ctx.closePath();
         ctx.fill();
 
+        // Vây lưng & vây ngực đập nhịp 3D
         ctx.fillStyle = isFlashing ? '#fff' : '#991b1b';
         ctx.beginPath();
-        ctx.moveTo(s * 0.1, -s * 0.45);
-        ctx.lineTo(-s * 0.35, -s * 1.05);
-        ctx.lineTo(-s * 0.55, -s * 0.42);
-        ctx.moveTo(s * 0.15, s * 0.4);
-        ctx.lineTo(-s * 0.25, s * 0.98);
-        ctx.lineTo(-s * 0.45, s * 0.38);
+        ctx.moveTo(s * 0.12, -s * 0.42 + bodyBend * 0.35);
+        ctx.lineTo(-s * 0.35, -s * 1.08 + bodyBend * 0.5 - finBeat * 0.45);
+        ctx.lineTo(-s * 0.55, -s * 0.4 + bodyBend * 0.5);
+        ctx.moveTo(s * 0.16, s * 0.38 + bodyBend * 0.35);
+        ctx.lineTo(-s * 0.24, s * 1.0 + bodyBend * 0.5 + finBeat * 0.55);
+        ctx.lineTo(-s * 0.45, s * 0.36 + bodyBend * 0.5);
         ctx.closePath();
         ctx.fill();
 
+        // Thân uốn cong theo sóng sống lưng
         ctx.fillStyle = isFlashing ? '#ffffff' : f.primary;
         ctx.beginPath();
-        ctx.moveTo(s * 1.2, 0);
-        ctx.quadraticCurveTo(s * 0.45, -s * 0.65, -s * 0.95, -s * 0.22);
-        ctx.lineTo(-s * 0.95, s * 0.22);
-        ctx.quadraticCurveTo(s * 0.45, s * 0.65, s * 1.2, 0);
+        ctx.moveTo(s * 1.22, headNod);
+        ctx.quadraticCurveTo(s * 0.42, -s * 0.66 + bodyBend * 0.5, -s * 0.96, -s * 0.22 + bodyBend * 0.82);
+        ctx.lineTo(-s * 0.96, s * 0.22 + bodyBend * 0.82);
+        ctx.quadraticCurveTo(s * 0.42, s * 0.66 + bodyBend * 0.5, s * 1.22, headNod);
         ctx.closePath();
         ctx.fill();
+
+        if (!isFlashing) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+            ctx.beginPath();
+            ctx.ellipse(s * 0.22, -s * 0.22 + bodyBend * 0.35, s * 0.56, s * 0.14, -0.08, 0, Math.PI * 2);
+            ctx.fill();
+            if (highDetail3D) {
+                ctx.fillStyle = 'rgba(2, 6, 23, 0.2)';
+                ctx.beginPath();
+                ctx.ellipse(s * 0.1, s * 0.24 + bodyBend * 0.45, s * 0.55, s * 0.14, 0.06, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
 
         ctx.strokeStyle = '#fef08a';
         ctx.lineWidth = 3;
         ctx.beginPath();
         for (let g = -1; g <= 1; g++) {
-            ctx.moveTo(g * s * 0.22, -s * 0.38);
-            ctx.lineTo(g * s * 0.22 - 12, s * 0.38);
+            const byOff = bodyBend * (0.35 - g * 0.1);
+            ctx.moveTo(g * s * 0.22, -s * 0.36 + byOff);
+            ctx.lineTo(g * s * 0.22 - 12, s * 0.36 + byOff);
         }
         ctx.stroke();
 
         ctx.fillStyle = '#fef08a';
         ctx.beginPath();
-        ctx.arc(s * 0.68, -s * 0.15, s * 0.11, 0, Math.PI * 2);
+        ctx.arc(s * 0.68, -s * 0.15 + headNod * 0.6, s * 0.11, 0, Math.PI * 2);
         ctx.fill();
 
     } else if (f.type === 'boss_leviathan_turtle') {
-        const flap = Math.sin(animTime * 0.009 + f.waveOffset) * 0.28;
+        const flap = finW * 0.34;
         ctx.fillStyle = isFlashing ? '#fff' : f.secondary;
         for (const side of [-1, 1]) {
             ctx.save();
             ctx.translate(s * 0.32, side * s * 0.55);
-            ctx.rotate(side * (0.4 + flap));
+            ctx.rotate(side * (0.42 + flap));
             ctx.beginPath();
-            ctx.ellipse(0, side * s * 0.2, s * 0.22, s * 0.38, 0, 0, Math.PI * 2);
+            ctx.ellipse(0, side * s * 0.2, s * 0.22, s * 0.4, 0, 0, Math.PI * 2);
             ctx.fill();
             ctx.restore();
         }
 
         ctx.fillStyle = isFlashing ? '#fff' : f.accent;
         ctx.beginPath();
-        ctx.ellipse(s * 0.88, 0, s * 0.28, s * 0.2, 0, 0, Math.PI * 2);
+        ctx.ellipse(s * 0.88, headNod * 0.7, s * 0.28, s * 0.2, 0, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.fillStyle = isFlashing ? '#fff' : '#f59e0b';
         ctx.beginPath();
-        ctx.ellipse(0, 0, s * 0.78, s * 0.66, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, bodyBend * 0.2, s * 0.78, s * 0.66, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.lineWidth = 3.5;
         ctx.strokeStyle = '#fef08a';
@@ -1295,29 +1622,44 @@ function drawCreature(f, roomNowMs) {
 
         ctx.fillStyle = isFlashing ? '#fff' : '#fef08a';
         ctx.beginPath();
-        ctx.ellipse(0, 0, s * 0.42, s * 0.34, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, bodyBend * 0.2, s * 0.42, s * 0.34, 0, 0, Math.PI * 2);
         ctx.fill();
 
+        if (!isFlashing) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+            ctx.beginPath();
+            ctx.ellipse(s * 0.1, -s * 0.22 + bodyBend * 0.15, s * 0.34, s * 0.14, -0.15, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
     } else if (f.type === 'boss_sea_dragon') {
-        for (let seg = 7; seg >= 1; seg--) {
-            const segX = -seg * s * 0.22;
-            const segY = Math.sin(animTime * 0.011 - seg * 0.55 + f.waveOffset) * (s * 0.22);
-            const segR = s * (0.36 - seg * 0.025);
+        for (let seg = 8; seg >= 1; seg--) {
+            const segX = -seg * s * 0.21;
+            const segPhase = phase - seg * 0.55;
+            const segY = Math.sin(segPhase) * (s * (0.16 + seg * 0.022));
+            const segR = s * (0.37 - seg * 0.026);
 
             ctx.fillStyle = isFlashing ? '#fff' : '#dc2626';
             ctx.beginPath();
-            ctx.arc(segX, segY - segR * 0.95, segR * 0.45, 0, Math.PI * 2);
+            ctx.arc(segX, segY - segR * 0.92, segR * 0.45, 0, Math.PI * 2);
             ctx.fill();
 
             ctx.fillStyle = isFlashing ? '#fff' : (seg % 2 === 0 ? '#facc15' : '#eab308');
             ctx.beginPath();
             ctx.arc(segX, segY, segR, 0, Math.PI * 2);
             ctx.fill();
+
+            if (!isFlashing && highDetail3D && seg % 2 === 0) {
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+                ctx.beginPath();
+                ctx.arc(segX + segR * 0.15, segY - segR * 0.32, segR * 0.35, 0, Math.PI * 2);
+                ctx.fill();
+            }
         }
 
         ctx.fillStyle = isFlashing ? '#fff' : '#ffd700';
         ctx.beginPath();
-        ctx.ellipse(s * 0.25, 0, s * 0.48, s * 0.34, 0, 0, Math.PI * 2);
+        ctx.ellipse(s * 0.26, headNod * 0.8, s * 0.48, s * 0.34, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.lineWidth = 2.5;
         ctx.strokeStyle = '#dc2626';
@@ -1325,115 +1667,220 @@ function drawCreature(f, roomNowMs) {
 
         ctx.fillStyle = '#dc2626';
         ctx.beginPath();
-        ctx.arc(s * 0.45, -s * 0.1, s * 0.08, 0, Math.PI * 2);
+        ctx.arc(s * 0.46, -s * 0.1 + headNod * 0.8, s * 0.08, 0, Math.PI * 2);
         ctx.fill();
 
     } else if (f.type === 'manta_gold') {
-        const wingFlap = Math.sin(animTime * 0.011 + f.waveOffset) * (s * 0.22);
+        const wingFlap = finW * (s * 0.28);
         ctx.fillStyle = isFlashing ? '#fff' : f.primary;
         ctx.beginPath();
-        ctx.moveTo(s * 0.95, 0);
-        ctx.quadraticCurveTo(s * 0.25, -s * 1.05 + wingFlap, -s * 0.4, -s * 0.85 + wingFlap);
-        ctx.quadraticCurveTo(-s * 0.7, -s * 0.25, -s * 1.35, tailSwing * 0.4);
-        ctx.quadraticCurveTo(-s * 0.7, s * 0.25, -s * 0.4, s * 0.85 - wingFlap);
-        ctx.quadraticCurveTo(s * 0.25, s * 1.05 - wingFlap, s * 0.95, 0);
+        ctx.moveTo(s * 0.96, headNod);
+        ctx.quadraticCurveTo(s * 0.25, -s * 1.08 + wingFlap, -s * 0.4, -s * 0.86 + wingFlap + bodyBend * 0.4);
+        ctx.quadraticCurveTo(-s * 0.72, -s * 0.22 + bodyBend * 0.6, -s * 1.42, tailSwing * 0.55);
+        ctx.quadraticCurveTo(-s * 0.72, s * 0.22 + bodyBend * 0.6, -s * 0.4, s * 0.86 - wingFlap + bodyBend * 0.4);
+        ctx.quadraticCurveTo(s * 0.25, s * 1.08 - wingFlap, s * 0.96, headNod);
         ctx.closePath();
         ctx.fill();
+
+        if (!isFlashing) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+            ctx.beginPath();
+            ctx.ellipse(s * 0.16, -s * 0.15 + bodyBend * 0.2, s * 0.46, s * 0.14, 0, 0, Math.PI * 2);
+            ctx.fill();
+        }
 
     } else if (f.type === 'swordfish') {
         ctx.strokeStyle = isFlashing ? '#fff' : '#67e8f9';
         ctx.lineWidth = 4.5;
         ctx.beginPath();
-        ctx.moveTo(s * 0.7, 0);
-        ctx.lineTo(s * 1.65, 0);
+        ctx.moveTo(s * 0.7, headNod * 0.7);
+        ctx.lineTo(s * 1.65, headNod * 1.15);
         ctx.stroke();
 
         ctx.fillStyle = isFlashing ? '#fff' : f.secondary;
         ctx.beginPath();
-        ctx.moveTo(-s * 0.75, 0);
-        ctx.lineTo(-s * 1.35, -s * 0.55 + tailSwing);
-        ctx.lineTo(-s * 1.15, 0);
-        ctx.lineTo(-s * 1.35, s * 0.55 + tailSwing);
+        ctx.moveTo(-s * 0.75, bodyBend * 0.7);
+        ctx.lineTo(-s * 1.38, -s * 0.58 + tailSwing);
+        ctx.lineTo(-s * 1.14, tailSwing * 0.45);
+        ctx.lineTo(-s * 1.38, s * 0.58 + tailSwing);
+        ctx.closePath();
+        ctx.fill();
+
+        // Vây lưng cao đặc trưng cá kiếm
+        ctx.fillStyle = isFlashing ? '#fff' : f.accent;
+        ctx.beginPath();
+        ctx.moveTo(s * 0.25, -s * 0.28 + bodyBend * 0.3);
+        ctx.lineTo(-s * 0.2, -s * 0.72 + bodyBend * 0.45 - finBeat * 0.4);
+        ctx.lineTo(-s * 0.45, -s * 0.26 + bodyBend * 0.5);
         ctx.closePath();
         ctx.fill();
 
         ctx.fillStyle = isFlashing ? '#fff' : f.primary;
         ctx.beginPath();
-        ctx.ellipse(0, 0, s * 0.92, s * 0.36, 0, 0, Math.PI * 2);
+        ctx.moveTo(s * 0.94, headNod * 0.8);
+        ctx.quadraticCurveTo(s * 0.08, -s * 0.4 + bodyBend * 0.5, -s * 0.86, bodyBend * 0.75);
+        ctx.quadraticCurveTo(s * 0.08, s * 0.4 + bodyBend * 0.5, s * 0.94, headNod * 0.8);
+        ctx.closePath();
         ctx.fill();
+
+        if (!isFlashing) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+            ctx.beginPath();
+            ctx.ellipse(s * 0.16, -s * 0.13 + bodyBend * 0.35, s * 0.46, s * 0.09, 0, 0, Math.PI * 2);
+            ctx.fill();
+        }
 
     } else if (f.type === 'hammerhead') {
         ctx.fillStyle = isFlashing ? '#fff' : f.secondary;
         ctx.beginPath();
-        ctx.moveTo(-s * 0.8, 0);
-        ctx.lineTo(-s * 1.4, -s * 0.58 + tailSwing);
-        ctx.lineTo(-s * 1.4, s * 0.58 + tailSwing);
+        ctx.moveTo(-s * 0.8, bodyBend * 0.75);
+        ctx.lineTo(-s * 1.44, -s * 0.62 + tailSwing);
+        ctx.lineTo(-s * 1.16, tailSwing * 0.4);
+        ctx.lineTo(-s * 1.44, s * 0.62 + tailSwing);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = isFlashing ? '#fff' : f.secondary;
+        ctx.beginPath();
+        ctx.moveTo(s * 0.1, -s * 0.36 + bodyBend * 0.35);
+        ctx.lineTo(-s * 0.24, -s * 0.82 + bodyBend * 0.45 - finBeat * 0.45);
+        ctx.lineTo(-s * 0.42, -s * 0.32 + bodyBend * 0.5);
         ctx.closePath();
         ctx.fill();
 
         ctx.fillStyle = isFlashing ? '#fff' : f.primary;
         ctx.beginPath();
-        ctx.ellipse(0, 0, s * 0.9, s * 0.42, 0, 0, Math.PI * 2);
+        ctx.moveTo(s * 0.88, headNod);
+        ctx.quadraticCurveTo(s * 0.05, -s * 0.46 + bodyBend * 0.5, -s * 0.88, bodyBend * 0.75);
+        ctx.quadraticCurveTo(s * 0.05, s * 0.46 + bodyBend * 0.5, s * 0.88, headNod);
+        ctx.closePath();
         ctx.fill();
 
+        if (!isFlashing) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+            ctx.beginPath();
+            ctx.ellipse(s * 0.1, -s * 0.16 + bodyBend * 0.35, s * 0.42, s * 0.1, 0, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
         ctx.fillStyle = isFlashing ? '#fff' : f.accent;
-        ctx.fillRect(s * 0.62, -s * 0.56, s * 0.26, s * 1.12);
+        ctx.fillRect(s * 0.62, -s * 0.56 + headNod, s * 0.26, s * 1.12);
 
     } else if (f.type === 'jelly_emperor') {
+        const bellPulse = 1 + headW * 0.11;
         ctx.strokeStyle = isFlashing ? '#fff' : f.accent;
         ctx.lineWidth = 2.5;
         ctx.beginPath();
         for (let t = -2; t <= 2; t++) {
             const ty = t * s * 0.16;
-            const wave = Math.sin(animTime * 0.01 + t) * (s * 0.18);
-            ctx.moveTo(-s * 0.1, ty);
-            ctx.quadraticCurveTo(-s * 0.65, ty + wave, -s * 1.25, ty - wave);
+            const wave = Math.sin(phase * 0.9 + t * 0.8) * (s * 0.22);
+            ctx.moveTo(-s * 0.08, ty);
+            ctx.quadraticCurveTo(-s * 0.65, ty + wave, -s * 1.3, ty - wave + tailSwing * 0.25);
         }
         ctx.stroke();
 
         ctx.fillStyle = isFlashing ? '#fff' : f.primary;
         ctx.beginPath();
-        ctx.arc(s * 0.1, 0, s * 0.65, -Math.PI / 2, Math.PI / 2);
+        ctx.ellipse(s * 0.12, 0, s * 0.64 * bellPulse, s * 0.62 / Math.sqrt(bellPulse), 0, -Math.PI / 2, Math.PI / 2);
         ctx.closePath();
         ctx.fill();
 
+        if (!isFlashing) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+            ctx.beginPath();
+            ctx.arc(s * 0.32, -s * 0.18, s * 0.18, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
     } else if (f.type === 'jade_turtle') {
-        const flap = Math.sin(animTime * 0.012 + f.waveOffset) * (s * 0.2);
+        const flap = finW * (s * 0.24);
         ctx.fillStyle = isFlashing ? '#fff' : f.accent;
         ctx.beginPath();
-        ctx.ellipse(s * 0.2, -s * 0.62 + flap, s * 0.16, s * 0.28, 0.3, 0, Math.PI * 2);
-        ctx.ellipse(s * 0.2, s * 0.62 - flap, s * 0.16, s * 0.28, -0.3, 0, Math.PI * 2);
-        ctx.ellipse(s * 0.78, 0, s * 0.22, s * 0.16, 0, 0, Math.PI * 2);
+        ctx.ellipse(s * 0.2, -s * 0.62 + flap, s * 0.16, s * 0.3, 0.3 + finW * 0.22, 0, Math.PI * 2);
+        ctx.ellipse(s * 0.2, s * 0.62 - flap, s * 0.16, s * 0.3, -0.3 - finW * 0.22, 0, Math.PI * 2);
+        ctx.ellipse(s * 0.78, headNod * 0.6, s * 0.22, s * 0.16, 0, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.fillStyle = isFlashing ? '#fff' : f.primary;
         ctx.beginPath();
-        ctx.ellipse(0, 0, s * 0.68, s * 0.56, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, bodyBend * 0.2, s * 0.68, s * 0.56, 0, 0, Math.PI * 2);
         ctx.fill();
 
+        if (!isFlashing) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+            ctx.beginPath();
+            ctx.ellipse(s * 0.08, -s * 0.18 + bodyBend * 0.15, s * 0.34, s * 0.14, -0.15, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
     } else {
+        // Cá thường / cá trung: sóng 3 pha đầu → thân uốn cong → đuôi vẫy + vây phân lớp 3D + highlight lưng
+        const bodyH = s * (f.type === 'puffer' ? 0.78 : 0.58);
+
+        // 1) Vây lưng (lớp sau)
         ctx.fillStyle = isFlashing ? '#ffffff' : f.secondary;
         ctx.beginPath();
-        ctx.moveTo(-s * 0.75, 0);
-        ctx.lineTo(-s * 1.4, -s * 0.55 + tailSwing);
-        ctx.lineTo(-s * 1.4, s * 0.55 + tailSwing);
+        ctx.moveTo(s * 0.28, -bodyH * 0.78 + bodyBend * 0.3);
+        ctx.quadraticCurveTo(-s * 0.08, -bodyH * 1.38 + bodyBend * 0.45 - finBeat * 0.4, -s * 0.44, -bodyH * 0.7 + bodyBend * 0.55);
         ctx.closePath();
         ctx.fill();
 
-        ctx.fillStyle = isFlashing ? '#ffffff' : f.primary;
+        // 2) Đuôi vẫy lệch pha mạnh nhất
         ctx.beginPath();
-        ctx.ellipse(0, 0, s, s * (f.type === 'puffer' ? 0.78 : 0.6), 0, 0, Math.PI * 2);
+        ctx.moveTo(-s * 0.74, bodyBend * 0.75);
+        ctx.lineTo(-s * 1.44, -s * 0.58 + tailSwing);
+        ctx.lineTo(-s * 1.16, tailSwing * 0.42);
+        ctx.lineTo(-s * 1.44, s * 0.58 + tailSwing);
+        ctx.closePath();
         ctx.fill();
 
+        // 3) Thân cá uốn cong theo midW
+        ctx.fillStyle = isFlashing ? '#ffffff' : f.primary;
+        ctx.beginPath();
+        ctx.moveTo(s * 0.98, headNod);
+        ctx.quadraticCurveTo(s * 0.12, -bodyH * 1.12 + bodyBend * 0.5, -s * 0.86, bodyBend * 0.75);
+        ctx.quadraticCurveTo(s * 0.12, bodyH * 1.12 + bodyBend * 0.5, s * 0.98, headNod);
+        ctx.closePath();
+        ctx.fill();
+
+        // 4) Sọc cá hề (nếu là clown)
         if (f.type === 'clown' && !isFlashing) {
             ctx.fillStyle = '#ffffff';
-            ctx.fillRect(-s * 0.15, -s * 0.52, s * 0.22, s * 1.04);
-            ctx.fillRect(s * 0.32, -s * 0.42, s * 0.18, s * 0.84);
+            ctx.fillRect(-s * 0.15, -bodyH * 0.86 + bodyBend * 0.35, s * 0.22, bodyH * 1.72);
+            ctx.fillRect(s * 0.32, -bodyH * 0.68 + headNod * 0.4, s * 0.18, bodyH * 1.36);
         }
 
+        // 5) Ánh sáng lưng & bóng bụng tạo khối 3D không tốn gradient/shadowBlur
+        if (!isFlashing) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+            ctx.beginPath();
+            ctx.ellipse(s * 0.18, -bodyH * 0.34 + bodyBend * 0.32, s * 0.46, bodyH * 0.22, -0.06, 0, Math.PI * 2);
+            ctx.fill();
+
+            if (highDetail3D) {
+                ctx.fillStyle = 'rgba(2, 6, 23, 0.18)';
+                ctx.beginPath();
+                ctx.ellipse(s * 0.05, bodyH * 0.36 + bodyBend * 0.42, s * 0.48, bodyH * 0.2, 0.05, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // 6) Vây ngực (lớp trước) đập nhịp nhàng
+            ctx.fillStyle = f.accent || f.secondary;
+            ctx.globalAlpha = 0.85;
+            ctx.beginPath();
+            ctx.ellipse(s * 0.08, bodyH * 0.22 + bodyBend * 0.35 + finBeat * 0.32, s * 0.24, bodyH * 0.16, 0.35 + finW * 0.32, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = 1.0;
+        }
+
+        // 7) Mắt có đồng tử đen tăng chiều sâu
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(s * 0.52, -s * 0.14, s * 0.15, 0, Math.PI * 2);
+        ctx.arc(s * 0.52, -s * 0.14 + headNod * 0.7, s * 0.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(s * 0.56, -s * 0.14 + headNod * 0.7, s * 0.075, 0, Math.PI * 2);
         ctx.fill();
     }
 
@@ -1447,21 +1894,12 @@ function drawCreature(f, roomNowMs) {
 
     ctx.restore();
 
-    // Thanh máu mini & nhãn cho Boss / Cá đặc biệt để 4 người chơi cùng nhìn thấy máu thực tế đang tụt
+    // Nhãn tên & thưởng cho Boss / Cá đặc biệt (đã bỏ vĩnh viễn thanh máu trên đầu Boss)
     if (f.tier === 'boss') {
-        const by = f.y - f.size * 0.82 - 14;
-        const barW = 92;
-        const barH = 5;
-        const hpRatio = Math.max(0, Math.min(1, f.hp / Math.max(1, f.maxHp)));
-
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.82)';
-        ctx.fillRect(f.x - barW / 2 - 1, by + 3, barW + 2, barH + 2);
-        ctx.fillStyle = hpRatio < 0.35 ? '#ef4444' : '#facc15';
-        ctx.fillRect(f.x - barW / 2, by + 4, barW * hpRatio, barH);
-
+        const by = f.y - f.size * 0.82 - 12;
         ctx.font = '800 11px Chakra Petch, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillStyle = hpRatio < 0.35 ? '#f87171' : '#fef08a';
+        ctx.fillStyle = '#fef08a';
         ctx.fillText(f.bossTagText, f.x, by);
     } else if (f.tier === 'special') {
         const by = f.y - f.size * 0.95 - 8;
