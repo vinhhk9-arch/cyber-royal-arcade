@@ -881,6 +881,152 @@ function seedInitialOceanForHost() {
     }
 }
 
+let stageFormationActiveUntilMs = 0;
+let stageFormationTimers = [];
+
+function clearPendingFormationTimers() {
+    for (let i = 0; i < stageFormationTimers.length; i++) {
+        clearTimeout(stageFormationTimers[i]);
+    }
+    stageFormationTimers = [];
+}
+
+// Khi chuyển màn: đẩy cá thường cũ bơi nhanh ra khỏi khung (giữ nguyên Boss đang đánh dở)
+function beginStageTransitionFishClear(roomNowMs = getRoomServerMs()) {
+    for (let i = 0; i < fishes.length; i++) {
+        const f = fishes[i];
+        if (!f || f.isDead || f.tier === 'boss') continue;
+        f.turnRate = 0;
+        f.waveAmp = 0;
+        f.hasEnteredArena = true;
+        f.speed = Math.max((f.speed || 1.5) * 2.7, 5.4);
+        f.frozenUntilMs = 0;
+        f.stunFrames = 0;
+    }
+    stageFormationActiveUntilMs = Math.max(stageFormationActiveUntilMs, roomNowMs + 5600);
+}
+
+function spawnFormationFish(speciesId, x, y, heading, speed, waveAmp, waveFreq, nowMs) {
+    const chosen = FISH_CATALOG.find((c) => c.id === speciesId) || FISH_CATALOG[0];
+    if (!chosen) return null;
+    const isSpecial = chosen.tier === 'special';
+    const scaledReward = chosen.reward;
+    const scaledMaxHp = chosen.hp;
+    const dir = Math.cos(heading) >= 0 ? 1 : -1;
+    const waveOffset = Math.random() * Math.PI * 2;
+    const pose = computeFishPoseFromBase(x, y, heading, speed, waveAmp, waveFreq, waveOffset, true, dir, 1.0, nowMs);
+
+    const newFish = {
+        fid: nextFishUid++,
+        uid: nextFishUid,
+        type: chosen.id,
+        name: chosen.name,
+        tier: chosen.tier,
+        size: chosen.size,
+        speed,
+        hp: scaledMaxHp,
+        maxHp: scaledMaxHp,
+        armor: chosen.armor,
+        reward: scaledReward,
+        rewardFormatted: formatFishReward(scaledReward),
+        exp: chosen.exp,
+        primary: chosen.primary,
+        secondary: chosen.secondary,
+        accent: chosen.accent,
+        dir,
+        isFreeSwim: true,
+        heading,
+        turnRate: 0,
+        renderAngle: pose.velAngle,
+        baseX: x,
+        baseY: y,
+        x: pose.x,
+        y: pose.y,
+        vx: pose.vx,
+        vy: pose.vy,
+        hasEnteredArena: false,
+        waveAmp,
+        waveFreq,
+        waveOffset,
+        hitFlash: 0,
+        stunFrames: 0,
+        frozenUntilMs: 0,
+        isDead: false,
+        spawnedLocalAt: performance.now(),
+        specialTag: isSpecial
+            ? (chosen.id === 'drill_crab' ? '⚙️ MŨI KHOAN' : (chosen.id === 'lightning_fish' ? '⚡ SÉT CHUỖI' : '☢️ BOM TOÀN BÀN'))
+            : ''
+    };
+    fishes.push(newFish);
+    if (window.BancaMultiplayer) {
+        window.BancaMultiplayer.broadcastFishSpawn(serializeFishPacket(newFish, nowMs));
+    }
+    return newFish;
+}
+
+// Đợt "Cá Ra Trận" đồng bộ 4 máy ngay sau khi sóng chuyển màn quét qua (chỉ máy chủ phòng gọi)
+function triggerStageFormationWave(stage, roomNowMs = getRoomServerMs()) {
+    if (!isAuthoritativeHost()) return;
+    clearPendingFormationTimers();
+    stageFormationActiveUntilMs = Math.max(stageFormationActiveUntilMs, roomNowMs + 6000);
+
+    const formation = (stage && stage.formation) || 'parallel_lanes';
+    const spawnBatch = (fn, delayMs) => {
+        const tid = setTimeout(() => {
+            if (document.hidden || window.arcadeIsPortraitLocked || !isAuthoritativeHost()) return;
+            fn(getRoomServerMs());
+        }, delayMs);
+        stageFormationTimers.push(tid);
+    };
+
+    if (formation === 'v_assault') {
+        // Màn 2 (Hải Vực Dung Nham): Đội hình mũi tên chữ V 2 cánh + áp tải cá lớn
+        for (let wave = 0; wave < 3; wave++) {
+            spawnBatch((nowMs) => {
+                const leadIds = ['swordfish', 'hammerhead', 'manta_gold'];
+                const wingIds = ['clown', 'angel', 'puffer'];
+                const cy = 220 + wave * 80;
+                // Mũi tên trái -> phải
+                spawnFormationFish(leadIds[wave % leadIds.length], -55, cy, 0, 2.15, 0, 0.002, nowMs);
+                for (let k = 1; k <= 3; k++) {
+                    const spId = wingIds[(wave + k) % wingIds.length];
+                    spawnFormationFish(spId, -55 - k * 46, cy - k * 36, 0, 2.15, 0, 0.002, nowMs);
+                    spawnFormationFish(spId, -55 - k * 46, cy + k * 36, 0, 2.15, 0, 0.002, nowMs);
+                }
+                // Cánh phụ đối diện phải -> trái
+                spawnFormationFish(wingIds[wave % wingIds.length], WORLD_W + 55, WORLD_H - cy, Math.PI, 2.25, 10, 0.003, nowMs);
+                spawnFormationFish(wingIds[(wave + 1) % wingIds.length], WORLD_W + 105, WORLD_H - cy - 38, Math.PI, 2.25, 10, 0.003, nowMs);
+                spawnFormationFish(wingIds[(wave + 1) % wingIds.length], WORLD_W + 105, WORLD_H - cy + 38, Math.PI, 2.25, 10, 0.003, nowMs);
+            }, 1250 + wave * 1250);
+        }
+        // Gọi Boss đặc trưng màn Dung Nham (Megalodon / Hải Vương Rồng Vàng) nếu bàn chưa đông Boss
+        spawnBatch(() => {
+            if (countActiveBosses() < 2) {
+                const pool = (stage && Array.isArray(stage.bossIds) && stage.bossIds.length) ? stage.bossIds : [1, 3];
+                const pick = pool[Math.floor(Math.random() * pool.length)];
+                spawnBoss(pick, true);
+            }
+        }, 4200);
+    } else {
+        // Màn 1 (Vịnh San Hô): 2 hàng ngang song song trái->phải + hàng giữa ngược chiều phải->trái
+        for (let wave = 0; wave < 3; wave++) {
+            spawnBatch((nowMs) => {
+                const topRow = ['clown', 'angel', 'puffer'];
+                const midRow = ['manta_gold', 'jade_turtle', 'jelly_emperor'];
+                for (let k = 0; k < 4; k++) {
+                    const id1 = topRow[(wave + k) % topRow.length];
+                    spawnFormationFish(id1, -45 - k * 56, 130 + wave * 18, 0, 2.2, 8, 0.003, nowMs);
+                    spawnFormationFish(id1, -45 - k * 56, 470 - wave * 18, 0, 2.2, 8, 0.003, nowMs);
+                }
+                const midId = midRow[wave % midRow.length];
+                spawnFormationFish(midId, WORLD_W + 65, 300, Math.PI, 1.75, 14, 0.0025, nowMs);
+                spawnFormationFish('angel', WORLD_W + 125, 252, Math.PI, 1.75, 14, 0.0025, nowMs);
+                spawnFormationFish('angel', WORLD_W + 125, 348, Math.PI, 1.75, 14, 0.0025, nowMs);
+            }, 1250 + wave * 1250);
+        }
+    }
+}
+
 let fishSpawnersStarted = false;
 function initFishSpawners() {
     if (fishSpawnersStarted) return;
@@ -888,13 +1034,20 @@ function initFishSpawners() {
 
     setInterval(() => {
         if (!document.hidden && !window.arcadeIsPortraitLocked && isAuthoritativeHost()) {
+            if (getRoomServerMs() < stageFormationActiveUntilMs) return;
             spawnRegularOrLargeFish(false);
         }
     }, SPAWN_FISH_INTERVAL_MS);
 
     setInterval(() => {
         if (!document.hidden && !window.arcadeIsPortraitLocked && isAuthoritativeHost() && countActiveBosses() < 3) {
-            spawnBoss();
+            const st = typeof getActiveStageConfig === 'function' ? getActiveStageConfig() : null;
+            if (st && Array.isArray(st.bossIds) && st.bossIds.length > 0 && Math.random() < 0.7) {
+                const pick = st.bossIds[Math.floor(Math.random() * st.bossIds.length)];
+                spawnBoss(pick);
+            } else {
+                spawnBoss();
+            }
         }
     }, SPAWN_BOSS_INTERVAL_MS);
 }

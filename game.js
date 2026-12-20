@@ -14,6 +14,8 @@ const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
 
 const bgCacheCanvas = document.createElement('canvas');
 const bgCacheCtx = bgCacheCanvas.getContext('2d');
+const prevBgCacheCanvas = document.createElement('canvas');
+const prevBgCacheCtx = prevBgCacheCanvas.getContext('2d');
 
 // HUD DOM Elements
 const stageLevelBadgeEl = document.getElementById('stageLevelBadge');
@@ -550,13 +552,71 @@ let isDraggingLaserAim = false;
 let electricActiveUntilMs = 0;
 let pinnedElectricTarget = null;
 
-const OCEAN_STAGES = [
-    { name: 'VỊNH SAN HÔ', topColor: '#072a4f', midColor: '#03152c', botColor: '#010712' },
-    { name: 'VỰC THẲM ÁNH SAO', topColor: '#1e1b4b', midColor: '#0f172a', botColor: '#020617' },
-    { name: 'LÃNH ĐỊA THỦY QUÁI', topColor: '#064e3b', midColor: '#022c22', botColor: '#010d0a' },
-    { name: 'LONG CUNG HOÀNG KIM', topColor: '#451a03', midColor: '#1c1917', botColor: '#090705' },
-    { name: 'ĐẠI DƯƠNG VÔ CỰC', topColor: '#3b0764', midColor: '#170529', botColor: '#05010a' }
+// ==========================================
+// CẤU HÌNH CHUYỂN MÀN ĐỒNG BỘ THEO ĐỒNG HỒ PHÒNG
+// - Đổi STAGE_DURATION_MS để chỉnh thời gian mỗi màn (mặc định 90 giây).
+// - Muốn thêm màn mới sau này chỉ cần thêm 1 object vào mảng STAGES bên dưới.
+// ==========================================
+const STAGE_DURATION_MS = 90000;
+const STAGE_TRANSITION_MS = 2200;
+
+const STAGES = [
+    {
+        id: 'vinh-san-ho',
+        name: 'VỊNH SAN HÔ',
+        bgImage: 'images/bg-banca.jpg',
+        topColor: '#072a4f',
+        midColor: '#03152c',
+        botColor: '#010712',
+        tintAlpha: 0.14,
+        rayColor: 'rgba(56, 189, 248, 0.042)',
+        waveColor: '#38bdf8',
+        accentColor: '#38bdf8',
+        formation: 'parallel_lanes',
+        bossIds: [0, 2]
+    },
+    {
+        id: 'hai-vuc-dung-nham',
+        name: 'HẢI VỰC DUNG NHAM',
+        bgImage: 'images/bg-stage-lava.jpg',
+        topColor: '#450a0a',
+        midColor: '#240606',
+        botColor: '#100202',
+        tintAlpha: 0.12,
+        rayColor: 'rgba(251, 146, 60, 0.055)',
+        waveColor: '#fb923c',
+        accentColor: '#f97316',
+        formation: 'v_assault',
+        bossIds: [1, 3]
+    }
 ];
+const OCEAN_STAGES = STAGES;
+
+let currentStageIndex = -1;
+let lastStageSlot = -1;
+let lastStageCountdownSec = -1;
+let stageTransition = {
+    active: false,
+    startMs: 0,
+    durMs: STAGE_TRANSITION_MS,
+    stageIndex: 0,
+    bubbles: []
+};
+
+function getCurrentRoomStageState(roomNowMs) {
+    const now = typeof roomNowMs === 'number' ? roomNowMs : (typeof getRoomServerMs === 'function' ? getRoomServerMs() : Date.now());
+    const slot = Math.floor(now / STAGE_DURATION_MS);
+    const index = ((slot % STAGES.length) + STAGES.length) % STAGES.length;
+    const elapsedMs = ((now % STAGE_DURATION_MS) + STAGE_DURATION_MS) % STAGE_DURATION_MS;
+    const remainMs = Math.max(0, STAGE_DURATION_MS - elapsedMs);
+    const nextIndex = (index + 1) % STAGES.length;
+    return { slot, index, nextIndex, elapsedMs, remainMs, stage: STAGES[index], nextStage: STAGES[nextIndex] };
+}
+
+function getActiveStageConfig() {
+    const idx = currentStageIndex >= 0 ? currentStageIndex : 0;
+    return STAGES[idx] || STAGES[0];
+}
 
 let oceanLevel = 1;
 let currentExp = 0;
@@ -749,69 +809,150 @@ function clientToOcean(clientX, clientY) {
     };
 }
 
-const oceanBgImage = new Image();
-oceanBgImage.decoding = 'async';
-oceanBgImage.onload = () => {
-    if (typeof rebuildBackgroundCache === 'function') rebuildBackgroundCache();
-};
-oceanBgImage.src = 'images/bg-banca.jpg?v=18';
+const stageBgImages = STAGES.map((st) => {
+    if (!st.bgImage) return null;
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+        if (typeof rebuildBackgroundCache === 'function') rebuildBackgroundCache();
+    };
+    img.src = `${st.bgImage}?v=19`;
+    return img;
+});
 
-function rebuildBackgroundCache() {
-    bgCacheCanvas.width = WORLD_W;
-    bgCacheCanvas.height = WORLD_H;
+function renderStageToCanvas(targetCtx, stageIdx) {
+    const safeIdx = ((stageIdx % STAGES.length) + STAGES.length) % STAGES.length;
+    const stage = STAGES[safeIdx];
+    const bgImg = stageBgImages[safeIdx];
 
-    const stageIdx = (oceanLevel - 1) % OCEAN_STAGES.length;
-    const stage = OCEAN_STAGES[stageIdx];
-
-    if (oceanBgImage.complete && oceanBgImage.naturalWidth > 0) {
-        const iw = oceanBgImage.naturalWidth;
-        const ih = oceanBgImage.naturalHeight;
+    if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
+        const iw = bgImg.naturalWidth;
+        const ih = bgImg.naturalHeight;
         const scale = Math.max(WORLD_W / iw, WORLD_H / ih);
         const dw = iw * scale;
         const dh = ih * scale;
         const dx = (WORLD_W - dw) * 0.5;
         const dy = (WORLD_H - dh) * 0.5;
-        bgCacheCtx.drawImage(oceanBgImage, dx, dy, dw, dh);
+        targetCtx.drawImage(bgImg, dx, dy, dw, dh);
 
-        // Phủ nhẹ để cá & đạn nổi bật rõ trên nền san hô, đồng thời đổi sắc nhẹ theo tầng đại dương
-        bgCacheCtx.save();
-        bgCacheCtx.globalAlpha = stageIdx === 0 ? 0.14 : 0.24;
-        bgCacheCtx.fillStyle = stage.midColor;
-        bgCacheCtx.fillRect(0, 0, WORLD_W, WORLD_H);
-        bgCacheCtx.restore();
+        targetCtx.save();
+        targetCtx.globalAlpha = typeof stage.tintAlpha === 'number' ? stage.tintAlpha : 0.14;
+        targetCtx.fillStyle = stage.midColor;
+        targetCtx.fillRect(0, 0, WORLD_W, WORLD_H);
+        targetCtx.restore();
 
-        // Vignette viền rất nhẹ tạo chiều sâu bàn bắn
-        const vig = bgCacheCtx.createRadialGradient(
+        const vig = targetCtx.createRadialGradient(
             WORLD_W * 0.5, WORLD_H * 0.5, WORLD_H * 0.32,
             WORLD_W * 0.5, WORLD_H * 0.5, WORLD_W * 0.62
         );
         vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
         vig.addColorStop(1, 'rgba(2, 10, 26, 0.36)');
-        bgCacheCtx.fillStyle = vig;
-        bgCacheCtx.fillRect(0, 0, WORLD_W, WORLD_H);
+        targetCtx.fillStyle = vig;
+        targetCtx.fillRect(0, 0, WORLD_W, WORLD_H);
         return;
     }
 
-    const bgGrad = bgCacheCtx.createLinearGradient(0, 0, 0, WORLD_H);
+    const bgGrad = targetCtx.createLinearGradient(0, 0, 0, WORLD_H);
     bgGrad.addColorStop(0, stage.topColor);
     bgGrad.addColorStop(0.55, stage.midColor);
     bgGrad.addColorStop(1, stage.botColor);
-    bgCacheCtx.fillStyle = bgGrad;
-    bgCacheCtx.fillRect(0, 0, WORLD_W, WORLD_H);
+    targetCtx.fillStyle = bgGrad;
+    targetCtx.fillRect(0, 0, WORLD_W, WORLD_H);
 
-    bgCacheCtx.strokeStyle = 'rgba(56, 189, 248, 0.032)';
-    bgCacheCtx.lineWidth = 1;
+    targetCtx.strokeStyle = 'rgba(56, 189, 248, 0.032)';
+    targetCtx.lineWidth = 1;
     const step = 100;
-    bgCacheCtx.beginPath();
+    targetCtx.beginPath();
     for (let x = 0; x < WORLD_W; x += step) {
-        bgCacheCtx.moveTo(x, 0);
-        bgCacheCtx.lineTo(x, WORLD_H);
+        targetCtx.moveTo(x, 0);
+        targetCtx.lineTo(x, WORLD_H);
     }
     for (let y = 0; y < WORLD_H; y += step) {
-        bgCacheCtx.moveTo(0, y);
-        bgCacheCtx.lineTo(WORLD_W, y);
+        targetCtx.moveTo(0, y);
+        targetCtx.lineTo(WORLD_W, y);
     }
-    bgCacheCtx.stroke();
+    targetCtx.stroke();
+}
+
+function rebuildBackgroundCache() {
+    bgCacheCanvas.width = WORLD_W;
+    bgCacheCanvas.height = WORLD_H;
+    const stageIdx = currentStageIndex >= 0 ? currentStageIndex : 0;
+    renderStageToCanvas(bgCacheCtx, stageIdx);
+}
+
+function formatStageCountdown(remainMs) {
+    const totalSec = Math.max(0, Math.ceil(remainMs / 1000));
+    const mm = Math.floor(totalSec / 60);
+    const ss = totalSec % 60;
+    return `${mm}:${ss < 10 ? '0' : ''}${ss}`;
+}
+
+function syncRoomStageClock(roomNowMs) {
+    const state = getCurrentRoomStageState(roomNowMs);
+    if (currentStageIndex === -1) {
+        currentStageIndex = state.index;
+        lastStageSlot = state.slot;
+        rebuildBackgroundCache();
+        updateProgressionHUD(state.remainMs);
+        return state;
+    }
+
+    if (state.slot !== lastStageSlot || state.index !== currentStageIndex) {
+        prevBgCacheCanvas.width = WORLD_W;
+        prevBgCacheCanvas.height = WORLD_H;
+        prevBgCacheCtx.drawImage(bgCacheCanvas, 0, 0);
+
+        currentStageIndex = state.index;
+        lastStageSlot = state.slot;
+        rebuildBackgroundCache();
+
+        const waveBubbles = [];
+        for (let i = 0; i < 42; i++) {
+            waveBubbles.push({
+                offsetX: (Math.random() - 0.5) * 95,
+                y: Math.random() * WORLD_H,
+                r: 3 + Math.random() * 11,
+                wobble: Math.random() * Math.PI * 2
+            });
+        }
+        stageTransition = {
+            active: true,
+            startMs: roomNowMs,
+            durMs: STAGE_TRANSITION_MS,
+            stageIndex: state.index,
+            bubbles: waveBubbles
+        };
+
+        screenShake = Math.max(screenShake, 8);
+        if (typeof sound !== 'undefined' && sound.playLevelUp) {
+            sound.playLevelUp();
+        }
+        bossWarningBanner = {
+            alpha: 1.45,
+            text: `🌊 CHUYỂN MÀN: ${state.stage.name} • CÁ RA TRẬN! 🌊`,
+            subtext: `ĐỘI HÌNH CÁ ĐANG ĐỔ BỘ — SẴN SÀNG XẢ ĐẠN!`,
+            color: state.stage.accentColor || '#38bdf8'
+        };
+
+        if (typeof beginStageTransitionFishClear === 'function') {
+            beginStageTransitionFishClear(roomNowMs);
+        }
+        if (typeof triggerStageFormationWave === 'function' && isAuthoritativeHost()) {
+            triggerStageFormationWave(state.stage, roomNowMs);
+        }
+        updateProgressionHUD(state.remainMs);
+        return state;
+    }
+
+    const secNow = Math.ceil(state.remainMs / 1000);
+    if (secNow !== lastStageCountdownSec) {
+        lastStageCountdownSec = secNow;
+        if (stageBonusTextEl) {
+            stageBonusTextEl.textContent = `⏱ ${formatStageCountdown(state.remainMs)}`;
+        }
+    }
+    return state;
 }
 
 function updateLayout() {
@@ -915,14 +1056,14 @@ for (let i = 0; i < 12; i++) {
 // ==========================================
 // 5. HỆ THỐNG LÊN CẤP ĐẠI DƯƠNG
 // ==========================================
-function updateProgressionHUD() {
-    const stage = OCEAN_STAGES[(oceanLevel - 1) % OCEAN_STAGES.length];
+function updateProgressionHUD(overrideRemainMs = null) {
+    const stage = getActiveStageConfig();
     if (stageLevelBadgeEl) stageLevelBadgeEl.textContent = `CẤP ${oceanLevel}`;
     if (stageNameTextEl) stageNameTextEl.textContent = stage.name;
-    const rtpPct = (window.BANCA_RTP_CONFIG && window.BANCA_RTP_CONFIG.rtp)
-        ? Math.round(window.BANCA_RTP_CONFIG.rtp.targetRtp * 100)
-        : 94;
-    if (stageBonusTextEl) stageBonusTextEl.textContent = `RTP ${rtpPct}%`;
+    const remainMs = typeof overrideRemainMs === 'number'
+        ? overrideRemainMs
+        : getCurrentRoomStageState().remainMs;
+    if (stageBonusTextEl) stageBonusTextEl.textContent = `⏱ ${formatStageCountdown(remainMs)}`;
     const pct = Math.min(100, Math.round((currentExp / expToNextLevel) * 100));
     if (expBarFillEl) expBarFillEl.style.width = `${pct}%`;
     if (expTextEl) expTextEl.textContent = `${Math.floor(currentExp)}/${expToNextLevel}`;
@@ -945,7 +1086,7 @@ function triggerOceanLevelUp() {
     rebuildBackgroundCache();
     screenShake = 14;
 
-    const stage = OCEAN_STAGES[(oceanLevel - 1) % OCEAN_STAGES.length];
+    const stage = getActiveStageConfig();
 
     shockwaves.push({
         x: cannon.x,
@@ -2195,9 +2336,66 @@ function drawSpinningCoin(x, y, radius, spinPhase, silver = false) {
 
 function drawOceanBackground(roomNowMs, step60) {
     const isIcy = oceanFreezeVisualUntilMs > roomNowMs;
-    ctx.drawImage(bgCacheCanvas, 0, 0);
+    const activeStage = getActiveStageConfig();
 
-    ctx.fillStyle = isIcy ? 'rgba(125, 211, 252, 0.08)' : 'rgba(56, 189, 248, 0.038)';
+    if (stageTransition.active && prevBgCacheCanvas.width === WORLD_W) {
+        const rawT = (roomNowMs - stageTransition.startMs) / stageTransition.durMs;
+        if (rawT >= 1) {
+            stageTransition.active = false;
+            ctx.drawImage(bgCacheCanvas, 0, 0);
+        } else {
+            const p = Math.max(0, Math.min(1, rawT));
+            // Ease-in-out mượt cho mặt sóng quét ngang từ trái -> phải
+            const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+            const waveX = -80 + ease * (WORLD_W + 180);
+
+            // Bên phải mặt sóng: nền màn cũ; Bên trái mặt sóng: nền màn mới
+            ctx.drawImage(prevBgCacheCanvas, 0, 0);
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(waveX, 0);
+            for (let y = 0; y <= WORLD_H; y += 30) {
+                const ripple = Math.sin(y * 0.025 + p * 12) * 26;
+                ctx.lineTo(waveX + ripple, y);
+            }
+            ctx.lineTo(0, WORLD_H);
+            ctx.closePath();
+            ctx.clip();
+            ctx.drawImage(bgCacheCanvas, 0, 0);
+            ctx.restore();
+
+            // Dải sóng thủy triều phát sáng & bọt biển quét ngang
+            ctx.save();
+            const crestW = 130;
+            const grad = ctx.createLinearGradient(waveX - crestW, 0, waveX + crestW * 0.65, 0);
+            const wc = activeStage.waveColor || '#38bdf8';
+            grad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+            grad.addColorStop(0.55, wc);
+            grad.addColorStop(0.75, 'rgba(255, 255, 255, 0.85)');
+            grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+            ctx.globalAlpha = 0.68 * Math.sin(p * Math.PI);
+            ctx.fillStyle = grad;
+            ctx.fillRect(waveX - crestW, 0, crestW * 1.65, WORLD_H);
+
+            ctx.globalAlpha = 0.85 * Math.sin(p * Math.PI);
+            ctx.fillStyle = 'rgba(224, 242, 254, 0.72)';
+            ctx.beginPath();
+            for (let i = 0; i < stageTransition.bubbles.length; i++) {
+                const sb = stageTransition.bubbles[i];
+                const bx = waveX + sb.offsetX + Math.sin(roomNowMs * 0.01 + sb.wobble) * 14;
+                const by = sb.y;
+                ctx.moveTo(bx + sb.r, by);
+                ctx.arc(bx, by, sb.r, 0, Math.PI * 2);
+            }
+            ctx.fill();
+            ctx.restore();
+        }
+    } else {
+        ctx.drawImage(bgCacheCanvas, 0, 0);
+    }
+
+    ctx.fillStyle = isIcy ? 'rgba(125, 211, 252, 0.08)' : (activeStage.rayColor || 'rgba(56, 189, 248, 0.038)');
     for (let i = 0; i < lightRays.length; i++) {
         const ray = lightRays[i];
         const sway = Math.sin(roomNowMs * ray.speed + ray.phase) * 38;
@@ -3006,6 +3204,7 @@ function gameLoop(perfNow) {
     const dtSec = dtMs / 1000;
     const step60 = dtSec * 60;
     const roomNowMs = getRoomServerMs();
+    const roomStageState = syncRoomStageClock(roomNowMs);
 
     if (rapidFireArmorBuff > 0) {
         rapidFireArmorBuff = Math.max(0, rapidFireArmorBuff - 0.0018 * step60);
@@ -3354,6 +3553,26 @@ function gameLoop(perfNow) {
         ctx.fillStyle = '#38bdf8';
         ctx.font = '700 11px Chakra Petch, sans-serif';
         ctx.fillText(bossWarningBanner.subtext, WORLD_W / 2, by + 36);
+        ctx.restore();
+    } else if (roomStageState && roomStageState.remainMs > 0 && roomStageState.remainMs <= 5000) {
+        const secLeft = Math.max(1, Math.ceil(roomStageState.remainMs / 1000));
+        const nextSt = roomStageState.nextStage;
+        ctx.save();
+        ctx.globalAlpha = 0.85 + Math.sin(roomNowMs * 0.014) * 0.15;
+        const pw = 340;
+        const px = (WORLD_W - pw) / 2;
+        const py = 66;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+        roundRectPath(ctx, px, py, pw, 30, 10);
+        ctx.fill();
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = nextSt.accentColor || '#38bdf8';
+        ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        ctx.font = '800 12px Chakra Petch, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`⏳ SẮP CHUYỂN MÀN: ${nextSt.name} (${secLeft}s)`, WORLD_W / 2, py + 15);
         ctx.restore();
     }
 

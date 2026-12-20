@@ -1,4 +1,4 @@
-﻿const CACHE = 'cyber-royal-arcade-v18';
+﻿const CACHE = 'cyber-royal-arcade-v19';
 const ASSETS = [
     './',
     './index.html',
@@ -17,6 +17,7 @@ const ASSETS = [
     './images/sanh-banca.png',
     './images/sanh-doden.png',
     './images/bg-banca.jpg',
+    './images/bg-stage-lava.jpg',
     './images/fish_sprites/fish1.png',
     './images/fish_sprites/fish2.png',
     './images/fish_sprites/fish3.png',
