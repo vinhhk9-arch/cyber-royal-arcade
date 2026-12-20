@@ -297,6 +297,9 @@
             if (gen !== roomGeneration || isSoloMode || intentionalLeave) return null;
             if (error) {
                 console.warn('[BancaMultiplayer] sync_banca_room error:', error);
+                if (window.ArcadeDB && window.ArcadeDB.maybeHandleDeletedRpcError) {
+                    window.ArcadeDB.maybeHandleDeletedRpcError(error);
+                }
                 return null;
             }
             if (!data) return null;
@@ -408,6 +411,9 @@
                 return data;
             } catch (err) {
                 console.warn('[BancaMultiplayer] resolve_banca_shots error:', err);
+                if (window.ArcadeDB && window.ArcadeDB.maybeHandleDeletedRpcError) {
+                    window.ArcadeDB.maybeHandleDeletedRpcError(err);
+                }
                 if (handlers.onServerCombatError) {
                     handlers.onServerCombatError(err, localWagerSum);
                 }

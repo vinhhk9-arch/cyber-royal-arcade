@@ -273,6 +273,36 @@
             color: #cbd5e1;
         }
 
+        .role-guest {
+            background: rgba(6, 182, 212, 0.2);
+            border: 1px solid rgba(34, 211, 238, 0.55);
+            color: #67e8f9;
+        }
+
+        .btn-danger-solid {
+            background: linear-gradient(90deg, #e11d48, #be123c);
+            border-color: #fda4af;
+            color: #ffffff;
+        }
+
+        .actions-cell {
+            display: inline-flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 6px;
+        }
+
+        .delete-warn-box {
+            background: rgba(136, 19, 55, 0.25);
+            border: 1.5px solid rgba(244, 63, 94, 0.55);
+            border-radius: 13px;
+            padding: 12px 14px;
+            color: #ffe4e6;
+            font-size: 13px;
+            line-height: 1.55;
+            font-weight: 600;
+        }
+
         .coin-num {
             color: #fde047;
             font-weight: 900;
@@ -490,7 +520,7 @@
             display: none !important;
         }
     </style>
-    <link rel="stylesheet" href="mobile.css?v=11">
+    <link rel="stylesheet" href="mobile.css?v=13">
 </head>
 <body>
     <div id="gameStage" data-pc-width="1020" data-pc-height="540" class="arcade-ui-stage admin-stage">
@@ -723,18 +753,44 @@
             </div>
         </div>
 
+        <!-- DELETE PLAYER CONFIRMATION MODAL -->
+        <div id="deleteModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Xác nhận xoá tài khoản">
+            <div class="modal-card" style="max-width:460px;border-color:rgba(244,63,94,0.8);">
+                <div class="modal-head">
+                    <div>
+                        <h2 id="deleteModalTitle" class="modal-title" style="color:#fda4af;">⛔ Xoá tài khoản vĩnh viễn</h2>
+                        <div id="deleteModalSub" class="admin-sub"></div>
+                    </div>
+                    <button id="closeDeleteModalBtn" type="button" class="btn">✕</button>
+                </div>
+
+                <div class="delete-warn-box">
+                    Hành động này sẽ <strong>xoá vĩnh viễn</strong> tài khoản người chơi khỏi hệ thống (bao gồm đăng nhập, ví xu và kho vật phẩm).
+                    <br><br>
+                    Thiết bị của người chơi sẽ hiện thông báo <strong>“Tài khoản của bạn đã bị xoá vĩnh viễn”</strong> kèm nút quay về trang đầu đăng nhập / đăng ký.
+                </div>
+
+                <div class="modal-footer">
+                    <button id="cancelDeleteBtn" type="button" class="btn">Hủy</button>
+                    <button id="confirmDeleteBtn" type="button" class="btn btn-danger-solid">🗑️ XOÁ VĨNH VIỄN</button>
+                </div>
+            </div>
+        </div>
+
         <div id="toastBox" class="toast-box" role="status"></div>
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-    <script src="mobile.js?v=11"></script>
-    <script src="supabase-client.js?v=11"></script>
+    <script src="mobile.js?v=13"></script>
+    <script src="supabase-client.js?v=13"></script>
     <script>
         (() => {
             'use strict';
 
             let players = [];
+            let currentAdminId = null;
             let editingPlayerId = null;
+            let deletingPlayerId = null;
             let adminChannel = null;
             let toastTimer = null;
 
@@ -743,6 +799,7 @@
             const searchInput = document.getElementById('searchInput');
             const editModal = document.getElementById('editModal');
             const bulkModal = document.getElementById('bulkModal');
+            const deleteModal = document.getElementById('deleteModal');
             const toastBox = document.getElementById('toastBox');
 
             function showToast(msg, isError = false) {
@@ -800,7 +857,8 @@
                 const filtered = players.filter((p) => {
                     if (!q) return true;
                     return String(p.nickname || '').toLowerCase().includes(q) ||
-                        String(p.email || '').toLowerCase().includes(q);
+                        String(p.email || '').toLowerCase().includes(q) ||
+                        String(p.guest_username || '').toLowerCase().includes(q);
                 });
 
                 document.getElementById('resultCountText').textContent = `${filtered.length} / ${players.length} tài khoản`;
@@ -812,14 +870,24 @@
 
                 tableBody.innerHTML = filtered.map((p) => {
                     const isAdm = p.role === 'admin';
+                    const isGuest = Boolean(p.is_guest);
+                    const subLabel = isGuest
+                        ? ('Khách • @' + (p.guest_username || p.id.slice(0, 8)))
+                        : (p.email || p.id);
+                    const roleChipHtml = isAdm
+                        ? '<span class="role-chip role-admin">ADMIN</span>'
+                        : (isGuest
+                            ? '<span class="role-chip role-guest">KHÁCH</span>'
+                            : '<span class="role-chip role-user">USER</span>');
+                    const canDelete = !isAdm && p.id !== currentAdminId;
                     return `
                         <tr>
                             <td>
                                 <div class="nick-cell">${escapeHtml(p.nickname)}</div>
-                                <div class="email-cell">${escapeHtml(p.email || p.id)}</div>
+                                <div class="email-cell">${escapeHtml(subLabel)}</div>
                             </td>
                             <td>
-                                <span class="role-chip ${isAdm ? 'role-admin' : 'role-user'}">${isAdm ? 'ADMIN' : 'USER'}</span>
+                                ${roleChipHtml}
                             </td>
                             <td>
                                 <span class="coin-num led-font" title="${escapeHtml(fmtExact(p.coins))} XU">${escapeHtml(fmtCoin(p.coins))}</span>
@@ -828,7 +896,10 @@
                             <td><span class="qty-pill qty-laser">🔴 ${Number(p.laser_qty) || 0}</span></td>
                             <td><span class="qty-pill qty-elec">⚡ ${Number(p.electric_qty) || 0}</span></td>
                             <td style="text-align:right;">
-                                <button type="button" class="btn btn-gold" data-edit-id="${escapeHtml(p.id)}">⚡ Cộng / Sửa</button>
+                                <div class="actions-cell">
+                                    <button type="button" class="btn btn-gold" data-edit-id="${escapeHtml(p.id)}">⚡ Cộng / Sửa</button>
+                                    ${canDelete ? `<button type="button" class="btn btn-rose" data-delete-id="${escapeHtml(p.id)}" title="Xoá vĩnh viễn tài khoản">🗑️ Xoá</button>` : ''}
+                                </div>
                             </td>
                         </tr>
                     `;
@@ -839,7 +910,7 @@
                 const sb = window.ArcadeDB.getClient();
                 const { data, error } = await sb
                     .from('players')
-                    .select('id, email, nickname, role, coins, freeze_qty, laser_qty, electric_qty, created_at, updated_at')
+                    .select('id, email, nickname, role, is_guest, guest_username, coins, freeze_qty, laser_qty, electric_qty, created_at, updated_at')
                     .order('coins', { ascending: false });
 
                 if (error) {
@@ -848,6 +919,8 @@
                 }
                 players = (data || []).map((p) => ({
                     ...p,
+                    is_guest: Boolean(p.is_guest),
+                    guest_username: p.guest_username || '',
                     coins: window.ArcadeCoins ? window.ArcadeCoins.clamp(p.coins) : (Number(p.coins) || 0),
                     freeze_qty: Number(p.freeze_qty) || 0,
                     laser_qty: Number(p.laser_qty) || 0,
@@ -861,8 +934,11 @@
                 const target = players.find((p) => p.id === playerId);
                 if (!target) return;
                 editingPlayerId = target.id;
+                const subText = target.is_guest
+                    ? ('Tài khoản Khách • @' + (target.guest_username || target.id.slice(0, 8)))
+                    : (target.email || target.id);
                 document.getElementById('editModalTitle').textContent = `Cộng / Sửa: ${target.nickname}`;
-                document.getElementById('editModalSub').textContent = `${target.email || target.id} • Hiện có: ${fmtCoin(target.coins)} XU`;
+                document.getElementById('editModalSub').textContent = `${subText} • Hiện có: ${fmtCoin(target.coins)} XU`;
                 document.getElementById('editCoinsInput').value = target.coins >= 10000 ? fmtCoin(target.coins) : String(target.coins);
                 document.getElementById('editCoinsUnit').value = '';
                 syncCoinInputPreview('editCoinsInput', 'editCoinsUnit', 'editCoinsPreview');
@@ -877,7 +953,29 @@
                 editModal.classList.remove('is-open');
             }
 
+            function openDeleteModal(playerId) {
+                const target = players.find((p) => p.id === playerId);
+                if (!target || target.role === 'admin' || target.id === currentAdminId) return;
+                deletingPlayerId = target.id;
+                const subText = target.is_guest
+                    ? ('Tài khoản Khách • @' + (target.guest_username || target.id.slice(0, 8)))
+                    : (target.email || target.id);
+                document.getElementById('deleteModalTitle').textContent = `⛔ Xoá tài khoản: ${target.nickname}`;
+                document.getElementById('deleteModalSub').textContent = `${subText} • Số dư: ${fmtCoin(target.coins)} XU`;
+                deleteModal.classList.add('is-open');
+            }
+
+            function closeDeleteModal() {
+                deletingPlayerId = null;
+                deleteModal.classList.remove('is-open');
+            }
+
             tableBody.addEventListener('click', (e) => {
+                const delBtn = e.target.closest('[data-delete-id]');
+                if (delBtn) {
+                    openDeleteModal(delBtn.getAttribute('data-delete-id'));
+                    return;
+                }
                 const btn = e.target.closest('[data-edit-id]');
                 if (!btn) return;
                 openEditModal(btn.getAttribute('data-edit-id'));
@@ -1002,6 +1100,30 @@
                 }
             });
 
+            document.getElementById('closeDeleteModalBtn').addEventListener('click', closeDeleteModal);
+            document.getElementById('cancelDeleteBtn').addEventListener('click', closeDeleteModal);
+            deleteModal.addEventListener('click', (e) => {
+                if (e.target === deleteModal) closeDeleteModal();
+            });
+            document.getElementById('confirmDeleteBtn').addEventListener('click', async () => {
+                if (!deletingPlayerId) return;
+                const target = players.find((p) => p.id === deletingPlayerId);
+                const btn = document.getElementById('confirmDeleteBtn');
+                btn.disabled = true;
+                btn.textContent = '⏳ Đang xoá...';
+                try {
+                    await window.ArcadeDB.adminDeletePlayer(deletingPlayerId);
+                    showToast(`🗑️ Đã xoá vĩnh viễn tài khoản "${target ? target.nickname : ''}"!`);
+                    closeDeleteModal();
+                    await fetchPlayers();
+                } catch (err) {
+                    showToast('Lỗi xoá tài khoản: ' + (err.message || err), true);
+                } finally {
+                    btn.disabled = false;
+                    btn.textContent = '🗑️ XOÁ VĨNH VIỄN';
+                }
+            });
+
             searchInput.addEventListener('input', renderTable);
             document.getElementById('refreshBtn').addEventListener('click', async () => {
                 await fetchPlayers();
@@ -1022,6 +1144,7 @@
                     return;
                 }
 
+                currentAdminId = profile.id;
                 document.getElementById('adminIdentityText').textContent = `Đăng nhập: ${profile.nickname} (${profile.email})`;
                 gateScreen.classList.add('is-hidden');
 

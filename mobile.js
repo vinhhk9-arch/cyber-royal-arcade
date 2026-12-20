@@ -181,15 +181,37 @@
         const el = document.activeElement;
         if (!el) return false;
         const tag = (el.tagName || '').toUpperCase();
-        return tag === 'INPUT' || tag === 'TEXTAREA' || el.isContentEditable;
+        return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+    }
+
+    function syncKeyboardClass(active) {
+        const root = document.documentElement;
+        if (active) {
+            root.classList.add('arcade-keyboard-open');
+        } else {
+            root.classList.remove('arcade-keyboard-open');
+        }
     }
 
     function fitStage() {
         const stage = getStage();
         const { w, h, left, top } = viewportSize();
         const mobile = isMobileDevice();
-        // Avoid shrinking the landscape stage while mobile soft keyboard is open on an input
-        if (mobile && w >= h && isTypingInField() && document.documentElement.classList.contains('arcade-pc-landscape')) {
+        const typing = isTypingInField();
+        const isAuthPage = Boolean(document.body && document.body.classList.contains('auth-page'));
+
+        syncKeyboardClass(mobile && typing);
+
+        // Trên Android, khi bàn phím ảo mở ở màn ngang không khoá xoay hoặc thu nhỏ sân chơi làm che mất nút Đăng nhập / Đăng ký
+        if (mobile && typing && (isAuthPage || (w >= h && document.documentElement.classList.contains('arcade-pc-landscape')))) {
+            if (isAuthPage) {
+                document.documentElement.classList.remove('arcade-portrait-locked');
+                if (stage) {
+                    stage.style.width = '';
+                    stage.style.height = '';
+                    stage.style.transform = '';
+                }
+            }
             return;
         }
         const portraitLocked = mobile && h > w;
@@ -337,8 +359,30 @@
     window.addEventListener('DOMContentLoaded', scheduleFit, { once: true });
     window.addEventListener('load', scheduleFit, { once: true });
     window.addEventListener('resize', fitStage, { passive: true });
+    document.addEventListener('focusin', (e) => {
+        if (!isMobileDevice()) return;
+        const t = e.target;
+        const tag = t && t.tagName ? t.tagName.toUpperCase() : '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+            syncKeyboardClass(true);
+            const isAuthPage = Boolean(document.body && document.body.classList.contains('auth-page'));
+            if (isAuthPage) {
+                previousSignature = '';
+                fitStage();
+            }
+            setTimeout(() => {
+                try { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (_) {}
+            }, 180);
+        }
+    }, { passive: true });
     document.addEventListener('focusout', () => {
-        setTimeout(() => { previousSignature = ''; fitStage(); }, 180);
+        setTimeout(() => {
+            if (!isTypingInField()) {
+                syncKeyboardClass(false);
+                previousSignature = '';
+                fitStage();
+            }
+        }, 220);
     }, { passive: true });
 
     if (window.visualViewport) {

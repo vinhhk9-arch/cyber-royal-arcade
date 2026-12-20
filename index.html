@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-visual">
   <meta name="theme-color" content="#050b1b">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -41,7 +41,7 @@
       align-items: center;
       min-height: 100vh;
       width: 100%;
-      padding: 20px 28px;
+      padding: 58px 28px 18px;
       background:
         radial-gradient(circle at 22% 45%, rgba(14, 165, 233, 0.22), transparent 46%),
         radial-gradient(circle at 78% 55%, rgba(225, 29, 72, 0.22), transparent 46%),
@@ -126,32 +126,32 @@
       background: rgba(10, 16, 36, 0.94);
       border: 2px solid rgba(250, 204, 21, 0.5);
       border-radius: 22px;
-      padding: 20px 22px;
+      padding: 15px 18px;
       box-shadow: 0 20px 60px rgba(0, 0, 0, 0.68), 0 0 30px rgba(250, 204, 21, 0.12);
     }
 
     .auth-tabs {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
       background: rgba(2, 6, 23, 0.85);
-      padding: 5px;
-      border-radius: 14px;
-      border: 1px solid rgba(148, 163, 184, 0.2);
-      margin-bottom: 14px;
+      padding: 4px;
+      border-radius: 13px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      margin-bottom: 10px;
     }
 
     .auth-tab {
       border: 0;
-      border-radius: 10px;
-      padding: 9px 10px;
+      border-radius: 9px;
+      padding: 7px 6px;
       background: transparent;
-      color: #94a3b8;
+      color: #cbd5e1;
       font-family: inherit;
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 800;
       cursor: pointer;
-      transition: background-color 0.15s ease, color 0.15s ease;
+      white-space: nowrap;
     }
 
     .auth-tab.is-active {
@@ -159,10 +159,106 @@
       color: #090d16;
     }
 
+    .auth-tab.is-guest.is-active {
+      background: linear-gradient(90deg, #06b6d4, #22d3ee);
+      color: #042f2e;
+    }
+
     .auth-form {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 9px;
+    }
+
+    .pw-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .pw-wrap .field-input {
+      padding-right: 42px;
+    }
+
+    .pw-toggle {
+      position: absolute;
+      right: 6px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 30px;
+      height: 30px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: #94a3b8;
+      font-size: 15px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .guest-quick-btn {
+      width: 100%;
+      padding: 11px 14px;
+      border: 1.5px solid #a5f3fc;
+      border-radius: 13px;
+      background: linear-gradient(90deg, #06b6d4, #0ea5e9, #10b981);
+      color: #042f2e;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 900;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      box-shadow: 0 8px 22px rgba(6, 182, 212, 0.32);
+      transition: transform 0.12s ease, opacity 0.15s ease;
+    }
+
+    .guest-quick-btn:active {
+      transform: scale(0.97);
+    }
+
+    .guest-quick-btn:disabled {
+      opacity: 0.65;
+      cursor: wait;
+    }
+
+    .guest-divider {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: #64748b;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin: 2px 0;
+    }
+
+    .guest-divider::before,
+    .guest-divider::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: rgba(148, 163, 184, 0.25);
+    }
+
+    .guest-hint {
+      font-size: 11.5px;
+      color: #94a3b8;
+      line-height: 1.4;
+      margin: 0;
+    }
+
+    .guest-tag {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(34, 211, 238, 0.2);
+      border: 1px solid rgba(34, 211, 238, 0.55);
+      color: #67e8f9;
+      font-size: 10.5px;
+      font-weight: 900;
     }
 
     .field-group {
@@ -316,11 +412,11 @@
       display: none !important;
     }
   </style>
-  <link rel="stylesheet" href="mobile.css?v=11">
+  <link rel="stylesheet" href="mobile.css?v=13">
 </head>
 
-<body>
-  <div id="gameStage" data-pc-width="960" data-pc-height="500" class="arcade-ui-stage">
+<body class="auth-page">
+  <div id="gameStage" data-pc-width="960" data-pc-height="530" class="arcade-ui-stage">
     <button id="arcadeFullscreenBtn" type="button" style="position:absolute;top:max(14px,var(--arcade-safe-top,14px));right:max(16px,var(--arcade-safe-right,16px))">⛶ Phóng to</button>
 
     <main class="auth-layout">
@@ -363,6 +459,7 @@
           <div class="welcome-user-box">
             <div class="welcome-name">
               <span id="welcomeNickname">Người Chơi</span>
+              <span id="welcomeGuestTag" class="guest-tag is-hidden">KHÁCH</span>
               <span id="welcomeAdminTag" class="admin-tag is-hidden">ADMIN</span>
             </div>
             <div id="welcomeEmail" class="welcome-email"></div>
@@ -378,41 +475,71 @@
           <button id="logoutBtn" type="button" class="secondary-btn">🚪 Đăng xuất tài khoản</button>
         </div>
 
-        <!-- Login / Register Forms -->
+        <!-- Login / Register / Guest Forms -->
         <div id="authFormsPanel" class="is-hidden">
           <div class="auth-tabs" role="tablist">
             <button id="tabLoginBtn" type="button" class="auth-tab is-active" role="tab" aria-selected="true">Đăng nhập</button>
-            <button id="tabRegisterBtn" type="button" class="auth-tab" role="tab" aria-selected="false">Đăng ký mới</button>
+            <button id="tabRegisterBtn" type="button" class="auth-tab" role="tab" aria-selected="false">Gmail mới</button>
+            <button id="tabGuestBtn" type="button" class="auth-tab is-guest" role="tab" aria-selected="false">👤 Khách</button>
           </div>
 
-          <!-- Login Form -->
-          <form id="loginForm" class="auth-form">
+          <!-- Login Form (supports both Gmail & Guest username) -->
+          <form id="loginForm" class="auth-form" novalidate>
             <div class="field-group">
-              <label class="field-label" for="loginEmail">Email</label>
-              <input id="loginEmail" class="field-input" type="email" autocomplete="email" placeholder="nhapemail@gmail.com" required>
+              <label class="field-label" for="loginEmail">Email hoặc Tên tài khoản khách</label>
+              <input id="loginEmail" class="field-input" type="text" inputmode="email" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" placeholder="nhapemail@gmail.com hoặc tenkhach" required>
             </div>
             <div class="field-group">
               <label class="field-label" for="loginPassword">Mật khẩu</label>
-              <input id="loginPassword" class="field-input" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu..." minlength="6" required>
+              <div class="pw-wrap">
+                <input id="loginPassword" class="field-input" type="password" autocomplete="current-password" enterkeyhint="done" placeholder="Nhập mật khẩu..." minlength="6" required>
+                <button type="button" class="pw-toggle" data-toggle-pw="loginPassword" aria-label="Hiện/ẩn mật khẩu">👁</button>
+              </div>
             </div>
             <button id="loginSubmitBtn" type="submit" class="submit-btn">⚡ ĐĂNG NHẬP VÀO GAME</button>
           </form>
 
-          <!-- Register Form -->
-          <form id="registerForm" class="auth-form is-hidden">
+          <!-- Register Form (Gmail) -->
+          <form id="registerForm" class="auth-form is-hidden" novalidate>
             <div class="field-group">
               <label class="field-label" for="regNickname">Tên hiển thị (Nickname)</label>
-              <input id="regNickname" class="field-input" type="text" maxlength="18" placeholder="VD: VuaBanCa" required>
+              <input id="regNickname" class="field-input" type="text" maxlength="18" enterkeyhint="next" placeholder="VD: VuaBanCa" required>
             </div>
             <div class="field-group">
               <label class="field-label" for="regEmail">Email</label>
-              <input id="regEmail" class="field-input" type="email" autocomplete="email" placeholder="nhapemail@gmail.com" required>
+              <input id="regEmail" class="field-input" type="email" inputmode="email" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" placeholder="nhapemail@gmail.com" required>
             </div>
             <div class="field-group">
               <label class="field-label" for="regPassword">Mật khẩu (tối thiểu 6 ký tự)</label>
-              <input id="regPassword" class="field-input" type="password" autocomplete="new-password" placeholder="Tạo mật khẩu..." minlength="6" required>
+              <div class="pw-wrap">
+                <input id="regPassword" class="field-input" type="password" autocomplete="new-password" enterkeyhint="done" placeholder="Tạo mật khẩu..." minlength="6" required>
+                <button type="button" class="pw-toggle" data-toggle-pw="regPassword" aria-label="Hiện/ẩn mật khẩu">👁</button>
+              </div>
             </div>
             <button id="registerSubmitBtn" type="submit" class="submit-btn">👑 TẠO TÀI KHOẢN (+2.500 XU)</button>
+          </form>
+
+          <!-- Guest Form (NO Gmail required!) -->
+          <form id="guestForm" class="auth-form is-hidden" novalidate>
+            <button id="quickGuestBtn" type="button" class="guest-quick-btn">⚡ CHƠI NGAY (KHÁCH 1 CHẠM +2.500 XU)</button>
+            <div class="guest-divider">Hoặc tạo tài khoản Khách giữ xu</div>
+            <div class="field-group">
+              <label class="field-label" for="guestNickname">Tên hiển thị</label>
+              <input id="guestNickname" class="field-input" type="text" maxlength="18" enterkeyhint="next" placeholder="VD: CaoThuBanCa">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="guestUsername">Tên đăng nhập (không dấu, 3-20 ký tự)</label>
+              <input id="guestUsername" class="field-input" type="text" maxlength="20" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" enterkeyhint="next" placeholder="VD: khach_pro99">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="guestPassword">Mật khẩu (tối thiểu 6 ký tự)</label>
+              <div class="pw-wrap">
+                <input id="guestPassword" class="field-input" type="password" autocomplete="new-password" enterkeyhint="done" placeholder="Tạo mật khẩu..." minlength="6">
+                <button type="button" class="pw-toggle" data-toggle-pw="guestPassword" aria-label="Hiện/ẩn mật khẩu">👁</button>
+              </div>
+            </div>
+            <button id="guestRegisterBtn" type="submit" class="submit-btn">👤 ĐĂNG KÝ KHÁCH (KHÔNG CẦN GMAIL)</button>
+            <p class="guest-hint">Mẹo: Đăng ký Khách có mật khẩu để đăng nhập lại bằng <strong>Tên đăng nhập</strong> trên mọi thiết bị Android / iOS / PC.</p>
           </form>
 
           <div id="authStatusBox" class="auth-status" role="status"></div>
@@ -422,8 +549,13 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-  <script src="mobile.js?v=11"></script>
-  <script src="supabase-client.js?v=11"></script>
+  <script>
+    if (!window.supabase) {
+      document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"><\/script>');
+    }
+  </script>
+  <script src="mobile.js?v=13"></script>
+  <script src="supabase-client.js?v=13"></script>
   <script>
     (() => {
       'use strict';
@@ -433,15 +565,20 @@
       const formsPanel = document.getElementById('authFormsPanel');
       const tabLoginBtn = document.getElementById('tabLoginBtn');
       const tabRegisterBtn = document.getElementById('tabRegisterBtn');
+      const tabGuestBtn = document.getElementById('tabGuestBtn');
       const loginForm = document.getElementById('loginForm');
       const registerForm = document.getElementById('registerForm');
+      const guestForm = document.getElementById('guestForm');
       const statusBox = document.getElementById('authStatusBox');
       const loginSubmitBtn = document.getElementById('loginSubmitBtn');
       const registerSubmitBtn = document.getElementById('registerSubmitBtn');
+      const guestRegisterBtn = document.getElementById('guestRegisterBtn');
+      const quickGuestBtn = document.getElementById('quickGuestBtn');
 
       function showStatus(message, type) {
         statusBox.textContent = message;
         statusBox.className = 'auth-status ' + (type === 'success' ? 'is-success' : 'is-error');
+        try { statusBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (_) {}
       }
 
       function clearStatus() {
@@ -452,12 +589,18 @@
       function switchTab(mode) {
         clearStatus();
         const isLogin = mode === 'login';
+        const isReg = mode === 'register';
+        const isGuest = mode === 'guest';
         tabLoginBtn.classList.toggle('is-active', isLogin);
-        tabRegisterBtn.classList.toggle('is-active', !isLogin);
+        tabRegisterBtn.classList.toggle('is-active', isReg);
+        tabGuestBtn.classList.toggle('is-active', isGuest);
         tabLoginBtn.setAttribute('aria-selected', String(isLogin));
-        tabRegisterBtn.setAttribute('aria-selected', String(!isLogin));
+        tabRegisterBtn.setAttribute('aria-selected', String(isReg));
+        tabGuestBtn.setAttribute('aria-selected', String(isGuest));
         loginForm.classList.toggle('is-hidden', !isLogin);
-        registerForm.classList.toggle('is-hidden', isLogin);
+        registerForm.classList.toggle('is-hidden', !isReg);
+        guestForm.classList.toggle('is-hidden', !isGuest);
+        if (window.arcadeFitGame) setTimeout(() => window.arcadeFitGame(), 40);
       }
 
       function showSignedIn(profile) {
@@ -465,7 +608,11 @@
         formsPanel.classList.add('is-hidden');
         signedInPanel.classList.add('is-visible');
         document.getElementById('welcomeNickname').textContent = profile.nickname || 'Người Chơi';
-        document.getElementById('welcomeEmail').textContent = profile.email || '';
+        const isGuest = Boolean(profile.is_guest);
+        document.getElementById('welcomeGuestTag').classList.toggle('is-hidden', !isGuest);
+        document.getElementById('welcomeEmail').textContent = isGuest
+          ? ('Tài khoản Khách' + (profile.guest_username ? ' • @' + profile.guest_username : ''))
+          : (profile.email || '');
         const wc = document.getElementById('welcomeCoins');
         wc.textContent = window.ArcadeCoins
           ? window.ArcadeCoins.format(profile.coins)
@@ -480,20 +627,46 @@
         loadingEl.classList.add('is-hidden');
         signedInPanel.classList.remove('is-visible');
         formsPanel.classList.remove('is-hidden');
+        if (window.arcadeFitGame) setTimeout(() => window.arcadeFitGame(), 40);
       }
+
+      // Hiện/ẩn mật khẩu tiện cho gõ trên màn ngang Android
+      document.querySelectorAll('[data-toggle-pw]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.getAttribute('data-toggle-pw');
+          const inp = document.getElementById(id);
+          if (!inp) return;
+          const isPw = inp.type === 'password';
+          inp.type = isPw ? 'text' : 'password';
+          btn.textContent = isPw ? '🙈' : '👁';
+        });
+      });
 
       tabLoginBtn.addEventListener('click', () => switchTab('login'));
       tabRegisterBtn.addEventListener('click', () => switchTab('register'));
+      tabGuestBtn.addEventListener('click', () => switchTab('guest'));
 
       loginForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         clearStatus();
-        const email = document.getElementById('loginEmail').value.trim();
+        const identifier = document.getElementById('loginEmail').value.trim();
         const password = document.getElementById('loginPassword').value;
+        if (!identifier) {
+          showStatus('Vui lòng nhập email hoặc tên tài khoản khách.', 'error');
+          return;
+        }
+        if (identifier.includes('@') && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
+          showStatus('Địa chỉ email không hợp lệ. Vui lòng kiểm tra lại khoảng trắng hoặc dấu chấm.', 'error');
+          return;
+        }
+        if (!password || password.length < 6) {
+          showStatus('Mật khẩu phải có ít nhất 6 ký tự.', 'error');
+          return;
+        }
         loginSubmitBtn.disabled = true;
         loginSubmitBtn.textContent = '⏳ ĐANG ĐĂNG NHẬP...';
         try {
-          await window.ArcadeDB.signIn(email, password);
+          await window.ArcadeDB.signInIdentifier(identifier, password);
           window.location.href = 'sanhcho.html';
         } catch (err) {
           showStatus(window.ArcadeDB.translateAuthError(err), 'error');
@@ -507,10 +680,18 @@
         e.preventDefault();
         clearStatus();
         const nickname = document.getElementById('regNickname').value.trim();
-        const email = document.getElementById('regEmail').value.trim();
+        const email = document.getElementById('regEmail').value.trim().toLowerCase();
         const password = document.getElementById('regPassword').value;
         if (!nickname) {
           showStatus('Vui lòng nhập tên hiển thị (Nickname).', 'error');
+          return;
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          showStatus('Địa chỉ email không hợp lệ (hoặc dùng tab 👤 Khách để không cần Gmail).', 'error');
+          return;
+        }
+        if (!password || password.length < 6) {
+          showStatus('Mật khẩu phải có ít nhất 6 ký tự.', 'error');
           return;
         }
         registerSubmitBtn.disabled = true;
@@ -520,7 +701,7 @@
           if (data && data.session) {
             window.location.href = 'sanhcho.html';
           } else {
-            showStatus('Đăng ký thành công! Vui lòng mở hộp thư Gmail bấm vào link xác nhận tài khoản rồi đăng nhập.', 'success');
+            showStatus('Đăng ký thành công! Vui lòng mở hộp thư Gmail bấm vào link xác nhận tài khoản rồi đăng nhập (hoặc chuyển sang tab Khách để chơi ngay!).', 'success');
             document.getElementById('loginEmail').value = email;
           }
         } catch (err) {
@@ -528,6 +709,54 @@
         } finally {
           registerSubmitBtn.disabled = false;
           registerSubmitBtn.textContent = '👑 TẠO TÀI KHOẢN (+2.500 XU)';
+        }
+      });
+
+      quickGuestBtn.addEventListener('click', async () => {
+        clearStatus();
+        const nickname = document.getElementById('guestNickname').value.trim();
+        quickGuestBtn.disabled = true;
+        guestRegisterBtn.disabled = true;
+        quickGuestBtn.textContent = '⏳ ĐANG TẠO KHÁCH...';
+        try {
+          await window.ArcadeDB.signUpGuest({ nickname });
+          window.location.href = 'sanhcho.html';
+        } catch (err) {
+          showStatus(window.ArcadeDB.translateAuthError(err), 'error');
+        } finally {
+          quickGuestBtn.disabled = false;
+          guestRegisterBtn.disabled = false;
+          quickGuestBtn.textContent = '⚡ CHƠI NGAY (KHÁCH 1 CHẠM +2.500 XU)';
+        }
+      });
+
+      guestForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        clearStatus();
+        const nickname = document.getElementById('guestNickname').value.trim();
+        const username = document.getElementById('guestUsername').value.trim().toLowerCase();
+        const password = document.getElementById('guestPassword').value;
+
+        if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+          showStatus('Tên đăng nhập Khách phải gồm 3-20 ký tự không dấu: chữ a-z, số 0-9 hoặc dấu gạch dưới (_).', 'error');
+          return;
+        }
+        if (!password || password.length < 6) {
+          showStatus('Mật khẩu phải có ít nhất 6 ký tự.', 'error');
+          return;
+        }
+        quickGuestBtn.disabled = true;
+        guestRegisterBtn.disabled = true;
+        guestRegisterBtn.textContent = '⏳ ĐANG TẠO TÀI KHOẢN KHÁCH...';
+        try {
+          await window.ArcadeDB.signUpGuest({ nickname, username, password });
+          window.location.href = 'sanhcho.html';
+        } catch (err) {
+          showStatus(window.ArcadeDB.translateAuthError(err), 'error');
+        } finally {
+          quickGuestBtn.disabled = false;
+          guestRegisterBtn.disabled = false;
+          guestRegisterBtn.textContent = '👤 ĐĂNG KÝ KHÁCH (KHÔNG CẦN GMAIL)';
         }
       });
 
@@ -541,7 +770,25 @@
         }
       });
 
+      window.addEventListener('arcade:deleted-ack', () => {
+        showForms();
+        switchTab('login');
+        showStatus('Hãy đăng nhập tài khoản khác hoặc đăng ký mới (có thể dùng tab Khách không cần Gmail).', 'error');
+      });
+
       async function bootAuth() {
+        let deletedRedirect = false;
+        try {
+          const params = new URLSearchParams(window.location.search);
+          deletedRedirect = params.get('deleted') === '1' || sessionStorage.getItem('ARCADE_DELETED_ACCOUNT_NOTICE') === '1';
+          if (deletedRedirect) {
+            sessionStorage.removeItem('ARCADE_DELETED_ACCOUNT_NOTICE');
+            if (window.history && window.history.replaceState) {
+              window.history.replaceState({}, '', window.location.pathname);
+            }
+          }
+        } catch (_) {}
+
         try {
           const { session } = await window.ArcadeDB.getSession();
           if (session) {
@@ -552,9 +799,16 @@
             }
           }
           showForms();
+          if (deletedRedirect) {
+            showStatus('⛔ Tài khoản trước đó của bạn đã bị xoá vĩnh viễn. Vui lòng đăng nhập tài khoản khác hoặc đăng ký mới.', 'error');
+          }
         } catch (err) {
           showForms();
-          showStatus(window.ArcadeDB.translateAuthError(err), 'error');
+          if (err && err.isDeleted) {
+            window.ArcadeDB.showAccountDeletedModal();
+          } else {
+            showStatus(window.ArcadeDB.translateAuthError(err), 'error');
+          }
         }
       }
 

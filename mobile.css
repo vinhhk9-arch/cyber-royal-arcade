@@ -127,10 +127,50 @@ html.arcade-pc-landscape #gameStage .game-topbar {
 }
 
 html.arcade-pc-landscape #luckyWheelModal > div,
-html.arcade-pc-landscape #syncGuideModal > div {
+html.arcade-pc-landscape #syncGuideModal > div,
+html.arcade-pc-landscape #editModal > .modal-card,
+html.arcade-pc-landscape #bulkModal > .modal-card,
+html.arcade-pc-landscape #deleteModal > .modal-card,
+html.arcade-pc-landscape #nicknameModal > .nickname-modal-card {
   max-height: 92% !important;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+}
+
+/* Android / Mobile Soft Keyboard Mode: mở khoá cuộn dọc trên trang đăng nhập để bàn phím không che ô mật khẩu & nút bấm */
+html.arcade-keyboard-open body.auth-page,
+html.arcade-keyboard-open.arcade-pc-landscape body.auth-page {
+  position: static !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  height: auto !important;
+  min-height: 100vh !important;
+}
+
+html.arcade-keyboard-open body.auth-page #gameStage,
+html.arcade-keyboard-open.arcade-pc-landscape body.auth-page #gameStage {
+  position: static !important;
+  transform: none !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 100vh !important;
+  overflow: visible !important;
+  padding: 12px 14px 120px !important;
+}
+
+html.arcade-keyboard-open body.auth-page .auth-layout {
+  grid-template-columns: 1fr !important;
+  gap: 12px !important;
+  max-width: 520px !important;
+  margin: 0 auto !important;
+}
+
+html.arcade-keyboard-open body.auth-page .brand-col {
+  display: none !important;
+}
+
+html.arcade-keyboard-open body.auth-page #arcadeFullscreenBtn {
+  display: none !important;
 }
 
 html.arcade-pc-landscape #syncGuideModal .overflow-y-auto {
@@ -259,6 +299,7 @@ html.arcade-portrait-locked #gameStage {
 }
 
 #arcadeRotateOverlay {
+  box-sizing: border-box;
   position: fixed;
   inset: 0;
   z-index: 2147483646;

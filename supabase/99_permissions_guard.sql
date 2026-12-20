@@ -16,6 +16,8 @@ revoke all on table private.banca_room_seats from public, anon, authenticated;
 revoke all on table private.banca_rtp_settings from public, anon, authenticated;
 revoke all on table private.banca_room_fishes from public, anon, authenticated;
 revoke all on table private.banca_pool_logs from public, anon, authenticated;
+revoke all on table private.deleted_accounts from public, anon, authenticated;
+revoke all on table private.guest_signup_limits from public, anon, authenticated;
 
 -- 2) Kiểm tra lại, báo lỗi ngay nếu còn sai
 do $$
@@ -30,6 +32,10 @@ begin
 
     if has_table_privilege('authenticated', 'private.banca_room_seats', 'SELECT') then
         raise exception 'LỖI BẢO MẬT: người chơi đọc được bảng private.banca_room_seats.';
+    end if;
+
+    if has_table_privilege('authenticated', 'private.deleted_accounts', 'SELECT') then
+        raise exception 'LỖI BẢO MẬT: người chơi đọc được bảng private.deleted_accounts.';
     end if;
 
     if has_schema_privilege('anon', 'private', 'USAGE') then
