@@ -1308,7 +1308,7 @@ function updateAndDrawActiveDrills(dtMs = 16.67, step60 = 1) {
 // - fit: chiều dài hiển thị = f.size * fit (hitbox vẫn là f.size * 0.88 như cũ).
 // =========================================================
 const FISH_SPRITE_BASE = 'images/fish_sprites/';
-const FISH_SPRITE_VERSION = '16';
+const FISH_SPRITE_VERSION = '17';
 const FISH_SPRITE_DEFS = {
     fish1:  { w: 55,  h: 37,  swim: [0, 3], capture: [4, 7],  regX: 35,  regY: 12,  cx: 30,    cy: 13,    len: 48,  fit: 2.2 },
     fish2:  { w: 78,  h: 64,  swim: [0, 3], capture: [4, 7],  regX: 58,  regY: 20,  cx: 42.5,  cy: 23,    len: 69,  fit: 2.2 },
@@ -1321,7 +1321,9 @@ const FISH_SPRITE_DEFS = {
     fish9:  { w: 166, h: 183, swim: [0, 7], capture: [8, 11], regX: 120, regY: 70,  cx: 93,    cy: 76,    len: 140, fit: 2.0 },
     fish10: { w: 178, h: 187, swim: [0, 5], capture: [6, 9],  regX: 100, regY: 80,  cx: 95.5,  cy: 75,    len: 159, fit: 2.0 },
     shark1: { w: 509, h: 270, swim: [0, 7], capture: [8, 11], regX: 350, regY: 130, cx: 259.5, cy: 125,   len: 495, fit: 2.6 },
-    shark2: { w: 516, h: 273, swim: [0, 7], capture: [8, 11], regX: 350, regY: 130, cx: 255.5, cy: 132.5, len: 497, fit: 2.6 }
+    shark2: { w: 516, h: 273, swim: [0, 7], capture: [8, 11], regX: 350, regY: 130, cx: 255.5, cy: 132.5, len: 497, fit: 2.6 },
+    boss_megalodon:  { w: 600, h: 351, swim: [0, 0], capture: [0, 0], cx: 300, cy: 175.5, len: 600, fit: 2.75, undulate: true, waveAmp: 22, waveFreq: 3.1, waveSpeed: 0.0058 },
+    boss_sea_dragon: { w: 640, h: 399, swim: [0, 0], capture: [0, 0], cx: 320, cy: 199.5, len: 640, fit: 2.95, undulate: true, waveAmp: 26, waveFreq: 3.5, waveSpeed: 0.0054 }
 };
 
 // Map id loài -> sprite (phần tử thứ 2 là biến thể, chọn cố định theo fid để 4 máy thấy giống nhau)
@@ -1334,8 +1336,9 @@ const FISH_SPRITE_MAP = {
     hammerhead: ['shark1'],
     jelly_emperor: ['fish7'],
     jade_turtle: ['fish10'],
-    boss_megalodon: ['shark2']
-    // drill_crab, lightning_fish, nuke_fish, boss_kraken, boss_leviathan_turtle, boss_sea_dragon: giữ vector
+    boss_megalodon: ['boss_megalodon'],
+    boss_sea_dragon: ['boss_sea_dragon']
+    // drill_crab, lightning_fish, nuke_fish, boss_kraken, boss_leviathan_turtle: giữ vector
 };
 
 function loadFishSpriteImage(file) {
@@ -1404,6 +1407,32 @@ function drawCreatureLabels(f) {
     }
 }
 
+// Cắt dọc sprite tĩnh thành nhiều lát theo trục X rồi uốn sóng sin tăng dần từ đầu (+X, t=0) về đuôi (t=1)
+function drawUndulatingBossSlices(def, sc, phase, bank, ampOverride) {
+    const slices = window.arcadeIsMobileGame ? 10 : 14;
+    const sw = def.w / slices;
+    const dwSlice = sw * sc;
+    const dh = def.h * sc;
+    const dxBase = -def.cx * sc;
+    const dyBase = -def.cy * sc;
+    const amp = typeof ampOverride === 'number' ? ampOverride : (def.waveAmp || 20);
+    const freq = def.waveFreq || 3.2;
+
+    for (let i = 0; i < slices; i++) {
+        // t = 0 ở mũi đầu (+X), t = 1 ở chóp đuôi (trái, x = 0)
+        const t = 1 - (i + 0.5) / slices;
+        const envelope = t * t;
+        const waveY = Math.sin(phase - t * freq) * (amp * envelope);
+        const turnBendY = bank * 18 * envelope;
+        const overlap = i < slices - 1 ? 1.15 : 0;
+        ctx.drawImage(
+            def.img,
+            i * sw, 0, sw, def.h,
+            dxBase + i * dwSlice, dyBase + waveY + turnBendY, dwSlice + overlap, dh
+        );
+    }
+}
+
 // Vẽ cá bằng sprite. Trả về false nếu loài chưa có sprite hoặc ảnh chưa tải xong (=> dùng vector fallback)
 function drawCreatureSprite(f, roomNowMs) {
     const def = getFishSpriteDef(f);
@@ -1412,17 +1441,13 @@ function drawCreatureSprite(f, roomNowMs) {
     const isFrozen = f.frozenUntilMs > roomNowMs;
     const isStunned = f.stunFrames > 0;
 
-    // Tốc độ đổi frame tỉ lệ tốc độ bơi; đứng yên khi đóng băng, chậm lại khi bị choáng
-    const fps = isFrozen ? 0 : (6 + Math.min(3.2, f.speed || 1.2) * 2.6) * (isStunned ? 0.3 : 1);
     if (typeof f._spriteLastMs !== 'number') {
         f._spriteLastMs = roomNowMs;
         f._spriteAnimT = ((f.waveOffset || 0) * 3) % 8;
+        f._bossWavePhase = f.waveOffset || 0;
     }
     const dt = Math.min(100, Math.max(0, roomNowMs - f._spriteLastMs));
     f._spriteLastMs = roomNowMs;
-    f._spriteAnimT += dt * fps / 1000;
-    const swimCount = def.swim[1] - def.swim[0] + 1;
-    const frame = def.swim[0] + (Math.floor(f._spriteAnimT) % swimCount);
 
     const sc = (f.size * def.fit) / def.len;
     const dw = def.w * sc;
@@ -1436,24 +1461,51 @@ function drawCreatureSprite(f, roomNowMs) {
     if (f.tier === 'boss') {
         const lowHpWarning = f.hp < f.maxHp * 0.35;
         ctx.fillStyle = lowHpWarning ? '#ef4444' : f.primary;
-        ctx.globalAlpha = lowHpWarning ? 0.22 : 0.12;
+        ctx.globalAlpha = lowHpWarning
+            ? (0.20 + Math.abs(Math.sin(roomNowMs * 0.008)) * 0.14)
+            : 0.13;
         ctx.beginPath();
-        ctx.arc(0, 0, f.size * 1.15, 0, Math.PI * 2);
+        ctx.arc(0, 0, f.size * 1.18, 0, Math.PI * 2);
         ctx.fill();
         ctx.globalAlpha = 1.0;
     }
 
     // Top-down: chỉ xoay theo atan2(vy, vx), không cần lật dọc nên không bao giờ lộn bụng
     ctx.rotate(getFishRenderAngle(f) + (def.rot || 0));
-    ctx.drawImage(def.img, 0, frame * def.h, def.w, def.h, dx, dy, dw, dh);
 
-    if (f.hitFlash > 0) {
-        // Nháy sáng bằng phép cộng màu GPU (không dùng ctx.filter để không lag mobile)
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = Math.min(0.75, 0.2 + f.hitFlash * 0.1);
+    if (def.undulate) {
+        const speedMult = isFrozen ? 0 : (isStunned ? 0.3 : (0.85 + Math.min(2.2, f.speed || 1) * 0.25));
+        f._bossWavePhase += dt * (def.waveSpeed || 0.0056) * speedMult;
+        const bank = Math.max(-1, Math.min(1, (f.turnRate || 0) * 3.8));
+        const perspY = 1 + Math.sin(f._bossWavePhase) * 0.02 + Math.abs(bank) * 0.025;
+        ctx.scale(1, perspY);
+
+        drawUndulatingBossSlices(def, sc, f._bossWavePhase, bank);
+
+        if (f.hitFlash > 0) {
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = Math.min(0.8, 0.22 + f.hitFlash * 0.1);
+            drawUndulatingBossSlices(def, sc, f._bossWavePhase, bank);
+            ctx.globalCompositeOperation = 'source-over';
+            ctx.globalAlpha = 1.0;
+        }
+    } else {
+        // Tốc độ đổi frame tỉ lệ tốc độ bơi; đứng yên khi đóng băng, chậm lại khi bị choáng
+        const fps = isFrozen ? 0 : (6 + Math.min(3.2, f.speed || 1.2) * 2.6) * (isStunned ? 0.3 : 1);
+        f._spriteAnimT += dt * fps / 1000;
+        const swimCount = def.swim[1] - def.swim[0] + 1;
+        const frame = def.swim[0] + (Math.floor(f._spriteAnimT) % swimCount);
+
         ctx.drawImage(def.img, 0, frame * def.h, def.w, def.h, dx, dy, dw, dh);
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.globalAlpha = 1.0;
+
+        if (f.hitFlash > 0) {
+            // Nháy sáng bằng phép cộng màu GPU (không dùng ctx.filter để không lag mobile)
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = Math.min(0.75, 0.2 + f.hitFlash * 0.1);
+            ctx.drawImage(def.img, 0, frame * def.h, def.w, def.h, dx, dy, dw, dh);
+            ctx.globalCompositeOperation = 'source-over';
+            ctx.globalAlpha = 1.0;
+        }
     }
 
     if (isFrozen) {
@@ -1485,6 +1537,7 @@ function startFishCaptureAnim(f) {
         y: f.y,
         angle: getFishRenderAngle(f) + (def.rot || 0),
         sc: (f.size * def.fit) / def.len,
+        wavePhase: f._bossWavePhase || 0,
         startMs: performance.now(),
         durMs: f.tier === 'boss' ? 1200 : (f.tier === 'large' ? 850 : 650)
     });
@@ -1501,24 +1554,35 @@ function updateAndDrawCapturingFishes() {
             continue;
         }
         const def = c.def;
-        const count = def.capture[1] - def.capture[0] + 1;
-        const frame = def.capture[0] + (Math.floor(elapsed / 80) % count);
         const fadeStart = c.durMs * 0.65;
         const alpha = elapsed > fadeStart ? Math.max(0, 1 - (elapsed - fadeStart) / (c.durMs - fadeStart)) : 1;
-        const dw = def.w * c.sc;
-        const dh = def.h * c.sc;
-        const dx = -def.cx * c.sc;
-        const dy = -def.cy * c.sc;
 
         ctx.save();
         ctx.translate(c.x, c.y);
         ctx.rotate(c.angle);
         ctx.globalAlpha = alpha;
-        ctx.drawImage(def.img, 0, frame * def.h, def.w, def.h, dx, dy, dw, dh);
-        if (elapsed < 140) {
-            ctx.globalCompositeOperation = 'lighter';
-            ctx.globalAlpha = 0.6 * (1 - elapsed / 140);
+
+        if (def.undulate) {
+            const p = c.wavePhase + elapsed * 0.028;
+            drawUndulatingBossSlices(def, c.sc, p, 0, (def.waveAmp || 22) * 1.45);
+            if (elapsed < 220) {
+                ctx.globalCompositeOperation = 'lighter';
+                ctx.globalAlpha = 0.7 * (1 - elapsed / 220);
+                drawUndulatingBossSlices(def, c.sc, p, 0, (def.waveAmp || 22) * 1.45);
+            }
+        } else {
+            const count = def.capture[1] - def.capture[0] + 1;
+            const frame = def.capture[0] + (Math.floor(elapsed / 80) % count);
+            const dw = def.w * c.sc;
+            const dh = def.h * c.sc;
+            const dx = -def.cx * c.sc;
+            const dy = -def.cy * c.sc;
             ctx.drawImage(def.img, 0, frame * def.h, def.w, def.h, dx, dy, dw, dh);
+            if (elapsed < 140) {
+                ctx.globalCompositeOperation = 'lighter';
+                ctx.globalAlpha = 0.6 * (1 - elapsed / 140);
+                ctx.drawImage(def.img, 0, frame * def.h, def.w, def.h, dx, dy, dw, dh);
+            }
         }
         ctx.restore();
     }

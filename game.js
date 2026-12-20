@@ -749,11 +749,49 @@ function clientToOcean(clientX, clientY) {
     };
 }
 
+const oceanBgImage = new Image();
+oceanBgImage.decoding = 'async';
+oceanBgImage.onload = () => {
+    if (typeof rebuildBackgroundCache === 'function') rebuildBackgroundCache();
+};
+oceanBgImage.src = 'images/bg-banca.jpg?v=18';
+
 function rebuildBackgroundCache() {
     bgCacheCanvas.width = WORLD_W;
     bgCacheCanvas.height = WORLD_H;
 
-    const stage = OCEAN_STAGES[(oceanLevel - 1) % OCEAN_STAGES.length];
+    const stageIdx = (oceanLevel - 1) % OCEAN_STAGES.length;
+    const stage = OCEAN_STAGES[stageIdx];
+
+    if (oceanBgImage.complete && oceanBgImage.naturalWidth > 0) {
+        const iw = oceanBgImage.naturalWidth;
+        const ih = oceanBgImage.naturalHeight;
+        const scale = Math.max(WORLD_W / iw, WORLD_H / ih);
+        const dw = iw * scale;
+        const dh = ih * scale;
+        const dx = (WORLD_W - dw) * 0.5;
+        const dy = (WORLD_H - dh) * 0.5;
+        bgCacheCtx.drawImage(oceanBgImage, dx, dy, dw, dh);
+
+        // Phủ nhẹ để cá & đạn nổi bật rõ trên nền san hô, đồng thời đổi sắc nhẹ theo tầng đại dương
+        bgCacheCtx.save();
+        bgCacheCtx.globalAlpha = stageIdx === 0 ? 0.14 : 0.24;
+        bgCacheCtx.fillStyle = stage.midColor;
+        bgCacheCtx.fillRect(0, 0, WORLD_W, WORLD_H);
+        bgCacheCtx.restore();
+
+        // Vignette viền rất nhẹ tạo chiều sâu bàn bắn
+        const vig = bgCacheCtx.createRadialGradient(
+            WORLD_W * 0.5, WORLD_H * 0.5, WORLD_H * 0.32,
+            WORLD_W * 0.5, WORLD_H * 0.5, WORLD_W * 0.62
+        );
+        vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        vig.addColorStop(1, 'rgba(2, 10, 26, 0.36)');
+        bgCacheCtx.fillStyle = vig;
+        bgCacheCtx.fillRect(0, 0, WORLD_W, WORLD_H);
+        return;
+    }
+
     const bgGrad = bgCacheCtx.createLinearGradient(0, 0, 0, WORLD_H);
     bgGrad.addColorStop(0, stage.topColor);
     bgGrad.addColorStop(0.55, stage.midColor);
